@@ -102,12 +102,28 @@ public sealed class Lieux
     }
 
     /// <summary>Pose le drapeau et ouvre la carte dessus.</summary>
-    public static unsafe void Montrer(Lieu lieu)
+    public static void Montrer(Lieu lieu)
+    {
+        PoserDrapeau(lieu.Territoire, lieu.Carte, lieu.X, lieu.Z);
+        Ouvrir(lieu.Territoire, lieu.Carte);
+    }
+
+    /// <summary>Pose le drapeau, sans ouvrir la carte : il se voit aussi sur la
+    /// petite carte du jeu. Le jeu n'en tient qu'un, et le précédent s'en va
+    /// (PLG-R86).</summary>
+    public static unsafe void PoserDrapeau(uint territoire, uint carte, float x, float z)
     {
         var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMap.Instance();
         if (agent is null) return;
-        agent->SetFlagMapMarker(lieu.Territoire, lieu.Carte, lieu.X, lieu.Z, Drapeau);
-        agent->OpenMapByMapId(lieu.Carte, lieu.Territoire, true);
+        agent->SetFlagMapMarker(territoire, carte, new System.Numerics.Vector3(x, 0f, z), Drapeau);
+    }
+
+    /// <summary>Ouvre la carte du jeu sur une zone.</summary>
+    public static unsafe void Ouvrir(uint territoire, uint carte)
+    {
+        var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentMap.Instance();
+        if (agent is null) return;
+        agent->OpenMapByMapId(carte, territoire, true);
     }
 
     // ------------------------------------------------------- les cartes

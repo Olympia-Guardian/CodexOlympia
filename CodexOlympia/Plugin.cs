@@ -42,10 +42,17 @@ public sealed partial class Plugin : IDalamudPlugin
 
     /// <summary>L'ouverture et la fermeture des fenêtres du jeu.</summary>
     private readonly IAddonLifecycle cycle;
+
+    /// <summary>Le joueur et sa position, pour « Autour de moi ».</summary>
+    private readonly IObjectTable objets;
+    private readonly IDtrBar barre;
+    private readonly INotificationManager avis;
+    private readonly Ui.Polices polices;
     public ITextureProvider Textures { get; }
 
     private readonly WindowSystem fenetres = new("CodexOlympia");
     private readonly Fenetre fenetre;
+    private readonly PetitPanneau panneau;
     /// <summary>Le catalogue pèse vingt mégaoctets tel quel, dix fois moins
     /// compressé : sans le demander, le serveur l'envoie entier.</summary>
     private readonly HttpClient http = new(new HttpClientHandler
@@ -132,6 +139,7 @@ public sealed partial class Plugin : IDalamudPlugin
         vues.Clear();
         pontLunettes = null;
         pontCoiffures = null;
+        OublierEnvirons();
         fenetre?.OublierGalerie();
     }
 
@@ -369,11 +377,18 @@ public sealed partial class Plugin : IDalamudPlugin
         IFramework cadre,
         IUnlockState deblocages,
         IAddonLifecycle cycle,
-        ISigScanner signatures)
+        ISigScanner signatures,
+        IObjectTable objets,
+        IDtrBar barre,
+        INotificationManager avis)
     {
         Textures = textures;
         this.deblocages = deblocages;
         this.cycle = cycle;
+        this.objets = objets;
+        this.barre = barre;
+        this.avis = avis;
+        Ui.Images.Poser(textures);
         // Ce que le client ne garde qu'avec une fenêtre ouverte se relit à son
         // ouverture (PLG-R65).
         foreach (var (_, noms) in Photo.RelireALOuverture)
@@ -397,6 +412,8 @@ public sealed partial class Plugin : IDalamudPlugin
 
         Visage = new Visage(http, textures, journal, SurLeFilDuJeu);
         Lieux = new Lieux(donnees, journal);
+        Alentours = new Alentours(donnees, journal);
+        polices = new Ui.Polices(pi.UiBuilder, journal, etat.ClientLanguage == Dalamud.Game.ClientLanguage.Japanese);
         // Le rapport du front bozjien vit là où FFXIVClientStructs ne décrit
         // rien : ses deux places se cherchent une fois, par leurs signatures
         // (PLG-R78).
@@ -416,6 +433,8 @@ public sealed partial class Plugin : IDalamudPlugin
         }
         fenetre = new Fenetre(this);
         fenetres.AddWindow(fenetre);
+        panneau = new PetitPanneau(this);
+        fenetres.AddWindow(panneau);
 
         pi.UiBuilder.Draw += fenetres.Draw;
         pi.UiBuilder.OpenMainUi += Ouvrir;
@@ -450,7 +469,9 @@ public sealed partial class Plugin : IDalamudPlugin
         pi.UiBuilder.OpenMainUi -= Ouvrir;
         pi.UiBuilder.OpenConfigUi -= Ouvrir;
         fenetres.RemoveAllWindows();
+        RetirerLaLigne();
         fenetre.Dispose();
+        polices.Dispose();
         Visage.Dispose();
         http.Dispose();
     }
@@ -461,6 +482,13 @@ public sealed partial class Plugin : IDalamudPlugin
         fenetre.IsOpen = true;
         // Réduite, elle revient entière : /codex sert aussi à la retrouver.
         fenetre.Deplier();
+    }
+
+    /// <summary>Ouvre la fenêtre sur « Autour de moi ».</summary>
+    public void OuvrirAutour()
+    {
+        Ouvrir();
+        fenetre.AllerAutour();
     }
 
     /// <summary>/codex ouvre la fenetre ; /codex bestiaire ecrit la lecture du
@@ -496,6 +524,11 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         Reglages.Langue = l;
         Mots.Choisir(l, etat.ClientLanguage);
+        // Ce qui se gardait sous ses noms d'avant se refait dans la langue
+        // choisie.
+        neuvesPour = null;
+        ligneDite = default;
+        fenetre.OublierGalerie();
         Enregistrer();
     }
 
@@ -645,6 +678,10 @@ public sealed partial class Plugin : IDalamudPlugin
         relevesPour = 0;
         Coffre = null;
         Dernier = null;
+        DernierEnvoi = [];
+        lues.Clear();
+        relancees.Clear();
+        luEnArrivant = 0;
         douteuses.Clear();
         EnVerification = false;
         reverifieA = 0;
@@ -824,6 +861,9 @@ public sealed partial class Plugin : IDalamudPlugin
             var anciens = EmisPar(cle);
             Releves.RemoveAll(r => anciens.Contains(r.Cle));
             Releves.AddRange(produits);
+            var instant = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            foreach (var p in produits)
+                if (p.Empeche is null) lues[p.Cle] = instant;
             // La liste reste la meme et son contenu change : le neuf compte
             // avant cette etape ne vaut plus.
             nouveautes = null;
@@ -849,6 +889,10 @@ public sealed partial class Plugin : IDalamudPlugin
         }
     }
 
+    /// <summary>Combien de nouveautés se retiennent par leur nom après un
+    /// envoi : assez pour une rangée de l'accueil sur un grand écran.</summary>
+    private const int NommeesAuPlus = 8;
+
     public void Envoyer()
     {
         if (EnvoiEnCours || Releves.Count == 0 || relevesPour != ContentId) return;
@@ -858,6 +902,11 @@ public sealed partial class Plugin : IDalamudPlugin
         EnvoiEnCours = true;
         var aEnvoyer = Releves;
         var pour = ContentId;
+        // Le premier envoi porte toute la vie du personnage : ce n'est pas du
+        // neuf à annoncer.
+        var neuf = JamaisEnvoye ? [] : Nouveautes();
+        var combien = neuf.Sum(n => n.Ids.Count);
+        var parties = Nommer(neuf, NommeesAuPlus);
         _ = Task.Run(async () =>
         {
             Retour retour;
@@ -878,6 +927,11 @@ public sealed partial class Plugin : IDalamudPlugin
                 Dernier = retour;
                 if (!retour.Ok) return;
                 discussion.Print("[Codex Olympia] " + retour.Message);
+                if (pour == ContentId)
+                {
+                    if (parties.Count > 0) (DernierEnvoi, DernierEnvoiTotal) = (parties, combien);
+                    DireLEnvoi(parties, combien);
+                }
                 // Ce qui vient de partir devient la reference du neuf.
                 Retenir(pour, Photographie(aEnvoyer));
             });

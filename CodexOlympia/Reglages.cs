@@ -44,6 +44,21 @@ public sealed class Reglages : IPluginConfiguration
     /// </summary>
     public bool SyncAuto { get; set; }
 
+    /// <summary>Une ligne dans la barre d'infos du jeu, à côté de l'horloge :
+    /// ce qui attend d'être envoyé, sans ouvrir la fenêtre (PLG-R87).</summary>
+    public bool LigneInfos { get; set; } = true;
+
+    /// <summary>Le petit panneau « Autour de moi », qui reste à l'écran quand la
+    /// fenêtre est fermée (PLG-R88). Éteint par défaut : il prend de la place
+    /// sur le jeu.</summary>
+    public bool PetitPanneau { get; set; }
+
+    /// <summary>Les genres qu'on ne veut pas voir autour de soi, et n'y laisser
+    /// que ce qui se fait à l'instant (PLG-R84).</summary>
+    public HashSet<Genre> AutourSans { get; set; } = [];
+
+    public bool AutourMaintenant { get; set; }
+
     /// <summary>Les filtres de la galerie (PLG-R67), gardés d'une session à
     /// l'autre, ici et jamais dans le compte.</summary>
     public FiltresGalerie Filtres { get; set; } = new();
@@ -64,6 +79,7 @@ public sealed class Reglages : IPluginConfiguration
     public bool Passer()
     {
         Filtres ??= new FiltresGalerie();
+        AutourSans ??= [];
         Garde.Normaliser(Filtres);
         if (Version >= 2) return false;
         if (CacherBoutique) Filtres.Exclure.Add("boutique");

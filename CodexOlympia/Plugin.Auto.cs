@@ -115,6 +115,8 @@ public sealed partial class Plugin
         // rien pour celui-ci (PLG-R79).
         if (ContentId != 0 && relevesPour != ContentId && (LectureEnCours || Releves.Count > 0)) OublierLecture();
         Avancer(maintenant);
+        GuetterCeQuiArrive(maintenant);
+        TenirLaLigne(maintenant);
 
         if (!Reglages.SyncAuto) return;
         if (ContentId == 0 || Jeton.Length == 0 || Catalogue?.Pret != true) return;

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 
 namespace CodexOlympia.Ui;
 
@@ -8,22 +9,23 @@ namespace CodexOlympia.Ui;
 internal readonly record struct Geste(bool Clic, bool Dessus, bool Droit = false);
 
 /// <summary>
-/// Les pièces de la fenêtre, toutes bâties pareil : on retient où le curseur
-/// est, on pose un bouton invisible qui prend le clic et fait avancer la mise
-/// en page, puis on dessine par-dessus. Aucune ne retient rien entre deux
-/// images.
+/// Les pièces de la fenêtre, toutes bâties pareil : un bouton invisible à la
+/// place dite prend le clic, puis on dessine par-dessus. Aucune ne retient rien
+/// entre deux images.
 /// </summary>
 internal static class Pieces
 {
     private static float E => Peinture.Echelle;
 
-    public static Geste Zone(string id, Vector2 taille, bool actif = true)
+    /// <summary>Une zone cliquable à la place dite.</summary>
+    public static Geste Zone(string id, Vector2 ou, Vector2 taille, bool actif = true)
     {
+        ImGui.SetCursorScreenPos(ou);
         taille = new Vector2(MathF.Max(1f, taille.X), MathF.Max(1f, taille.Y));
         if (!actif)
         {
             ImGui.Dummy(taille);
-            return default;
+            return new Geste(false, ImGui.IsItemHovered());
         }
         var clic = ImGui.InvisibleButton(id, taille);
         var dessus = ImGui.IsItemHovered();
@@ -32,201 +34,204 @@ internal static class Pieces
         return new Geste(clic, dessus, droit);
     }
 
+    /// <summary>Réserve la place de ce qui a été dessiné à la main, pour que la
+    /// page sache où elle finit.</summary>
+    public static void Reserver(Vector2 min, Vector2 max)
+    {
+        ImGui.SetCursorScreenPos(min);
+        ImGui.Dummy(Vector2.Max(max - min, Vector2.One));
+    }
+
+    /// <summary>L'infobulle du dernier élément posé.</summary>
     public static void Infobulle(string texte)
     {
-        if (!ImGui.IsItemHovered() || texte.Length == 0) return;
-        ImGui.SetTooltip(texte);
+        if (texte.Length == 0 || !ImGui.IsItemHovered()) return;
+        Bulle(texte);
     }
 
-    /// <summary>Le bouton principal, en or : un seul par écran, celui du geste
-    /// du moment.</summary>
-    public static bool BoutonOr(string id, string texte, float largeur = 0f, bool actif = true, float hauteur = 34f)
+    public static void Bulle(string texte)
     {
-        var h = hauteur * E;
-        var l = largeur > 0f ? largeur : Texte.Mesurer(texte).X + 34f * E;
-        var origine = ImGui.GetCursorScreenPos();
-        var g = Zone(id, new Vector2(l, h), actif);
-        var fin = origine + new Vector2(l, h);
+        using var marge = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(11f, 8f) * E)
+            .Push(ImGuiStyleVar.WindowMinSize, Vector2.One);
+        using var bord = ImRaii.PushColor(ImGuiCol.PopupBg, Teintes.Puits);
+        using var police = Polices.Avec(Police.Normal(13));
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(300f * E);
+        ImGui.TextUnformatted(texte);
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
+    }
+
+    /// <summary>Le bouton principal, en bronze plein : un seul par écran, celui
+    /// du geste du moment.</summary>
+    public static bool BoutonOr(string id, string texte, Vector2 ou, Vector2 taille, int px = 14, bool actif = true)
+    {
+        var g = Zone(id, ou, taille, actif);
         var dl = ImGui.GetWindowDrawList();
-        var chaud = Mouvement.Survol(id + "#survol", g.Dessus);
-        var fond = actif
-            ? Teintes.Eclaircir(Teintes.Or, chaud * 0.12f)
-            : Teintes.Alpha(Teintes.Or, 0.35f);
-        Peinture.Degrade(dl, origine, fin, Teintes.Eclaircir(fond, 0.08f), fond, Teintes.RondTuile * E);
-        Texte.Milieu(texte, origine, fin, actif ? Teintes.SurOr : Teintes.Alpha(Teintes.SurOr, 0.6f));
+        var fin = ou + taille;
+        var chaud = Mouvement.Survol(id + "#survol", g.Dessus && actif);
+        var fond = actif ? Teintes.Eclaircir(Teintes.Bronze, chaud * 0.14f) : Teintes.Alpha(Teintes.Bronze, 0.4f);
+        Peinture.Plein(dl, ou, fin, fond, Teintes.RondTuile * E);
+        Texte.Milieu(texte, ou, fin, Teintes.SurBronze, Police.Gras(px));
         return actif && g.Clic;
     }
 
-    public static bool BoutonFantome(string id, string texte, float largeur = 0f, bool actif = true,
-        float hauteur = 34f, Vector4? teinte = null)
+    /// <summary>Le bouton secondaire : un contour de bronze.</summary>
+    public static bool BoutonFantome(string id, string texte, Vector2 ou, Vector2 taille, int px = 14, bool actif = true)
     {
-        var h = hauteur * E;
-        var l = largeur > 0f ? largeur : Texte.Mesurer(texte).X + 28f * E;
-        var origine = ImGui.GetCursorScreenPos();
-        var g = Zone(id, new Vector2(l, h), actif);
-        var fin = origine + new Vector2(l, h);
+        var g = Zone(id, ou, taille, actif);
         var dl = ImGui.GetWindowDrawList();
-        var chaud = Mouvement.Survol(id + "#survol", g.Dessus);
-        var encre = teinte ?? Teintes.Encre2;
-        var fond = Teintes.Melanger(Teintes.Surface2, encre, chaud * 0.18f);
-        Peinture.Plein(dl, origine, fin, actif ? fond : Teintes.Alpha(Teintes.Surface2, 0.5f), Teintes.RondTuile * E);
-        Peinture.Contour(dl, origine, fin, Teintes.Melanger(Teintes.Filet, encre, chaud * 0.6f), Teintes.RondTuile * E);
-        Texte.Milieu(texte, origine, fin, actif ? encre : Teintes.Discret);
+        var fin = ou + taille;
+        var chaud = Mouvement.Survol(id + "#survol", g.Dessus && actif);
+        if (chaud > 0f) Peinture.Plein(dl, ou, fin, Teintes.Alpha(Teintes.Bronze, chaud * 0.28f), Teintes.RondTuile * E);
+        Peinture.Contour(dl, ou, fin, actif ? Teintes.Bronze : Teintes.Filet, Teintes.RondTuile * E);
+        Texte.Milieu(texte, ou, fin, actif ? Teintes.Encre : Teintes.Discret, Police.Demi(px));
         return actif && g.Clic;
+    }
+
+    /// <summary>La largeur d'un bouton autour de son texte.</summary>
+    public static float LargeurBouton(string texte, float marge, int px, bool gras = false)
+        => Texte.Mesurer(texte, gras ? Police.Gras(px) : Police.Demi(px)).X + marge * 2f * E;
+
+    /// <summary>Un lien : du texte en bronze clair, souligné sous le
+    /// curseur.</summary>
+    public static bool Lien(string id, string texte, Vector2 ou, Police p)
+    {
+        var t = Texte.Mesurer(texte, p);
+        var g = Zone(id, ou, t);
+        Texte.A(texte, ou, g.Dessus ? Teintes.Encre : Teintes.BronzeHaut, p);
+        if (g.Dessus)
+            Peinture.Trait(ImGui.GetWindowDrawList(), ou + new Vector2(0f, t.Y - 1f), ou + new Vector2(t.X, t.Y - 1f),
+                Teintes.Encre);
+        return g.Clic;
     }
 
     /// <summary>L'état en deux mots, dans la barre de titre (PLG-R41). Le point
-    /// bat tant que quelque chose se fait.</summary>
-    public static void Pastille(string texte, Vector4 teinte, bool bat = false)
+    /// bat tant que quelque chose se fait. Rend la largeur prise.</summary>
+    public static float Pastille(string texte, Vector2 ou, Vector4 teinte, bool bat = false)
     {
         var dl = ImGui.GetWindowDrawList();
-        var origine = ImGui.GetCursorScreenPos();
-        var t = Texte.Mesurer(texte);
+        var p = Police.Demi(12);
+        var t = Texte.Mesurer(texte, p);
         var rayon = 3.5f * E;
-        var l = 10f * E + rayon * 2f + 6f * E + t.X + 10f * E;
-        var h = t.Y + 6f * E;
-        var fin = origine + new Vector2(l, h);
-        Peinture.Plein(dl, origine, fin, Teintes.Alpha(teinte, 0.12f), h * 0.5f);
-        Peinture.Contour(dl, origine, fin, Teintes.Alpha(teinte, 0.32f), h * 0.5f);
-        var a = bat ? 0.45f + 0.55f * Mouvement.Battement() : 1f;
-        dl.AddCircleFilled(new Vector2(origine.X + 10f * E + rayon, origine.Y + h * 0.5f), rayon,
-            Peinture.Col(Teintes.Alpha(teinte, a)));
-        Texte.A(texte, new Vector2(origine.X + 10f * E + rayon * 2f + 6f * E, origine.Y + 3f * E), teinte);
-        ImGui.Dummy(new Vector2(l, h));
+        var h = 24f * E;
+        var l = 9f * E + rayon * 2f + 7f * E + t.X + 11f * E;
+        var fin = ou + new Vector2(l, h);
+        Peinture.Carte(dl, ou, fin, h * 0.5f);
+        var a = bat ? 0.35f + 0.65f * Mouvement.Battement() : 1f;
+        dl.AddCircleFilled(new Vector2(ou.X + 9f * E + rayon, ou.Y + h * 0.5f), rayon,
+            Peinture.Col(Teintes.Alpha(teinte, a)), 16);
+        Texte.A(texte, new Vector2(ou.X + 9f * E + rayon * 2f + 7f * E, ou.Y + (h - t.Y) * 0.5f), teinte, p);
+        return l;
     }
 
-    /// <summary>Une étiquette : la même que les puces de l'application, un mot
-    /// dans une gélule teintée. Sans point, contrairement à la pastille d'état,
-    /// parce qu'elle ne dit pas un état mais une catégorie.</summary>
-    public static void Puce(string texte, Vector4 teinte)
+    /// <summary>Une étiquette, un mot dans une gélule. Rend sa taille.</summary>
+    public static Vector2 Puce(string texte, Vector2 ou, Vector4 fond, Vector4 encre, Vector4? bord = null)
     {
         var dl = ImGui.GetWindowDrawList();
-        var origine = ImGui.GetCursorScreenPos();
-        var t = Texte.Mesurer(texte);
-        var l = t.X + 16f * E;
-        var h = t.Y + 5f * E;
-        var fin = origine + new Vector2(l, h);
-        Peinture.Plein(dl, origine, fin, Teintes.Alpha(teinte, 0.13f), h * 0.5f);
-        Peinture.Contour(dl, origine, fin, Teintes.Alpha(teinte, 0.30f), h * 0.5f);
-        Texte.A(texte, new Vector2(origine.X + 8f * E, origine.Y + 2.5f * E), teinte);
-        ImGui.Dummy(new Vector2(l, h));
+        var p = Police.Gras(12);
+        var t = Texte.Mesurer(texte, p);
+        var taille = new Vector2(t.X + 18f * E, 22f * E);
+        var fin = ou + taille;
+        if (fond.W > 0f) Peinture.Plein(dl, ou, fin, fond, taille.Y * 0.5f);
+        if (bord is { } b) Peinture.Contour(dl, ou, fin, b, taille.Y * 0.5f);
+        Texte.Milieu(texte, ou, fin, encre, p);
+        return taille;
     }
 
-    public static void Anneau(Vector2 centre, float rayon, float epaisseur, float part, Vector4 teinte,
-        string valeur, string mot, bool tourne = false)
+    /// <summary>Un choix qui s'allume : une gélule, pleine quand elle
+    /// agit.</summary>
+    public static bool Pilule(string id, string texte, Vector2 ou, bool actif)
     {
+        var taille = new Vector2(LargeurPilule(texte), 30f * E);
+        var g = Zone(id, ou, taille);
         var dl = ImGui.GetWindowDrawList();
-        Peinture.Anneau(dl, centre, rayon, epaisseur, part, teinte);
-        if (tourne) Peinture.Comete(dl, centre, rayon, epaisseur, teinte);
-
-        ImGui.SetWindowFontScale(1.45f);
-        var v = Texte.Mesurer(valeur);
-        ImGui.SetWindowFontScale(1f);
-        var m = mot.Length > 0 ? new Vector2(Texte.LargeurPetitesCapitales(mot), Texte.Mesurer(mot).Y) : Vector2.Zero;
-        // Un mot plus large que l'anneau deborde et se fait couper par le
-        // trace : mieux vaut ne pas l'ecrire.
-        if (m.X > rayon * 1.8f) m = Vector2.Zero;
-        var ecart = m.X > 0f ? 1f * E : 0f;
-        var haut = centre.Y - (v.Y + ecart + m.Y) * 0.5f;
-
-        ImGui.SetWindowFontScale(1.45f);
-        Texte.A(valeur, new Vector2(centre.X - v.X * 0.5f, haut), Teintes.Encre);
-        ImGui.SetWindowFontScale(1f);
-        if (m.X > 0f)
-            Texte.PetitesCapitales(mot, new Vector2(centre.X - m.X * 0.5f, haut + v.Y + ecart), Teintes.Discret);
+        var chaud = Mouvement.Survol(id + "#survol", g.Dessus);
+        var rond = taille.Y * 0.5f;
+        var fond = actif ? Teintes.Eclaircir(Teintes.Onglet, chaud * 0.08f) : Teintes.Alpha(Teintes.Onglet, chaud * 0.5f);
+        if (fond.W > 0f) Peinture.Plein(dl, ou, ou + taille, fond, rond);
+        Peinture.Contour(dl, ou, ou + taille, actif ? Teintes.Bronze : Teintes.Filet, rond);
+        Texte.Milieu(texte, ou, ou + taille, actif ? Teintes.SurOnglet : Teintes.Encre2,
+            actif ? Police.Demi(13) : Police.Normal(13));
+        return g.Clic;
     }
 
-    public enum Etat
+    public static float LargeurPilule(string texte) =>
+        MathF.Ceiling(Texte.Mesurer(texte, Police.Demi(13)).X + 28f * E);
+
+    /// <summary>L'interrupteur. Rend vrai quand on vient de le basculer.</summary>
+    public static bool Interrupteur(string id, Vector2 ou, ref bool valeur, float large = 44f, float haut = 24f)
     {
-        Faite,
-        EnCours,
-        AVenir,
+        var taille = new Vector2(large, haut) * E;
+        var g = Zone(id, ou, taille);
+        DessinerInterrupteur(id, ou, taille, valeur);
+        if (g.Clic) valeur = !valeur;
+        return g.Clic;
     }
 
-    /// <summary>Les étapes du geste, une barre chacune et le mot dessous.</summary>
-    public static void Etapes(Vector2 origine, float largeur, IReadOnlyList<(string Mot, Etat Etat)> etapes)
+    public static void DessinerInterrupteur(string id, Vector2 ou, Vector2 taille, bool valeur)
     {
-        if (etapes.Count == 0) return;
-        var dl = ImGui.GetWindowDrawList();
-        var ecart = 8f * E;
-        var hauteurBarre = 3f * E;
-        var l = (largeur - ecart * (etapes.Count - 1)) / etapes.Count;
-        var yMot = origine.Y + hauteurBarre + 5f * E;
-        for (var i = 0; i < etapes.Count; i++)
-        {
-            var (mot, etat) = etapes[i];
-            var x = origine.X + i * (l + ecart);
-            var barre = etat switch
-            {
-                Etat.Faite => Teintes.Vert,
-                Etat.EnCours => Teintes.Alpha(Teintes.Or, 0.45f + 0.55f * Mouvement.Battement(1100)),
-                _ => Teintes.Filet,
-            };
-            Peinture.Plein(dl, new Vector2(x, origine.Y), new Vector2(x + l, origine.Y + hauteurBarre),
-                barre, hauteurBarre * 0.5f);
-            var encre = etat switch
-            {
-                Etat.Faite => Teintes.Encre2,
-                Etat.EnCours => Teintes.Encre,
-                _ => Teintes.Discret,
-            };
-            Texte.A(Texte.Tronquer(mot, l), new Vector2(x, yMot), encre);
-        }
-    }
-
-    /// <summary>Leur hauteur, pour leur réserver la place avant de dessiner.</summary>
-    public static float HauteurEtapes() => 3f * E + 5f * E + ImGui.GetTextLineHeight();
-
-    public static void TuileStat(string id, string intitule, string valeur, string aide, Vector4 teinte,
-        float largeur, float hauteur = 62f)
-    {
-        var h = hauteur * E;
-        var origine = ImGui.GetCursorScreenPos();
-        ImGui.Dummy(new Vector2(largeur, h));
-        var fin = origine + new Vector2(largeur, h);
-        var dl = ImGui.GetWindowDrawList();
-        Peinture.Carte(dl, origine, fin, Teintes.RondTuile * E, Teintes.Surface2);
-
-        var padX = 11f * E;
-        var padY = 9f * E;
-        var rayon = 3f * E;
-        var hIntitule = ImGui.GetTextLineHeight();
-        dl.AddCircleFilled(new Vector2(origine.X + padX + rayon, origine.Y + padY + hIntitule * 0.5f), rayon,
-            Peinture.Col(teinte));
-        Texte.PetitesCapitales(intitule, new Vector2(origine.X + padX + rayon * 2f + 6f * E, origine.Y + padY),
-            Teintes.Discret);
-
-        var largeurAide = 0f;
-        if (aide.Length > 0)
-        {
-            var a = Texte.Mesurer(aide);
-            largeurAide = a.X + 8f * E;
-            Texte.A(aide, new Vector2(fin.X - padX - a.X, fin.Y - padY - a.Y), Teintes.Discret);
-        }
-
-        ImGui.SetWindowFontScale(1.25f);
-        var v = Texte.Tronquer(valeur, largeur - padX * 2f - largeurAide);
-        var taille = Texte.Mesurer(v);
-        Texte.A(v, new Vector2(origine.X + padX, fin.Y - padY - taille.Y), Teintes.Encre);
-        ImGui.SetWindowFontScale(1f);
-        _ = id;
-    }
-
-    public static bool Interrupteur(string id, ref bool valeur)
-    {
-        var l = 34f * E;
-        var h = 19f * E;
-        var origine = ImGui.GetCursorScreenPos();
-        var g = Zone(id, new Vector2(l, h));
         var dl = ImGui.GetWindowDrawList();
         var glisse = Mouvement.Vers(id + "#glisse", valeur ? 1f : 0f, 16f);
-        var fond = Vector4.Lerp(Teintes.Filet, Teintes.Or, glisse);
-        Peinture.Plein(dl, origine, origine + new Vector2(l, h), fond, h * 0.5f);
-        var rayon = h * 0.5f - 2f * E;
-        var x = origine.X + 2f * E + rayon + (l - 4f * E - rayon * 2f) * glisse;
-        dl.AddCircleFilled(new Vector2(x, origine.Y + h * 0.5f), rayon,
-            Peinture.Col(Vector4.Lerp(Teintes.Discret, Teintes.SurOr, glisse)));
-        if (g.Clic) valeur = !valeur;
+        Peinture.Plein(dl, ou, ou + taille, Vector4.Lerp(Teintes.Piste, Teintes.Bronze, glisse), taille.Y * 0.5f);
+        Peinture.Contour(dl, ou, ou + taille, Teintes.Filet, taille.Y * 0.5f);
+        var rayon = taille.Y / 3f;
+        var bord = taille.Y * 0.5f;
+        dl.AddCircleFilled(new Vector2(ou.X + bord + (taille.X - bord * 2f) * glisse, ou.Y + taille.Y * 0.5f), rayon,
+            Peinture.Col(Teintes.Encre), 24);
+    }
+
+    /// <summary>Un choix parmi quelques mots, côte à côte dans une même gélule.
+    /// Rend le rang choisi à l'instant, ou moins un.</summary>
+    public static int Segment(string id, Vector2 ou, IReadOnlyList<string> noms, int choisi,
+        float haut, float marge, float rond, int px = 13)
+    {
+        var dl = ImGui.GetWindowDrawList();
+        var h = haut * E;
+        var x = ou.X;
+        var rendu = -1;
+        var fin = ou + new Vector2(LargeurSegment(noms, marge, px), h);
+        for (var i = 0; i < noms.Count; i++)
+        {
+            var oui = i == choisi;
+            var l = LargeurChoix(noms[i], marge, px);
+            var min = new Vector2(x, ou.Y);
+            var g = Zone($"{id}{i}", min, new Vector2(l, h));
+            var coins = (i == 0 ? ImDrawFlags.RoundCornersLeft : 0) | (i == noms.Count - 1 ? ImDrawFlags.RoundCornersRight : 0);
+            if (coins == 0) coins = ImDrawFlags.RoundCornersNone;
+            var chaud = Mouvement.Survol($"{id}{i}#survol", g.Dessus && !oui);
+            var fond = oui ? Teintes.Onglet : Teintes.Alpha(Teintes.Onglet, chaud * 0.5f);
+            if (fond.W > 0f) Peinture.Plein(dl, min, min + new Vector2(l, h), fond, rond * E, coins);
+            Texte.Milieu(noms[i], min, min + new Vector2(l, h), oui ? Teintes.SurOnglet : Teintes.Encre2,
+                oui ? Police.Gras(px) : Police.Normal(px));
+            if (g.Clic && !oui) rendu = i;
+            x += l;
+        }
+        Peinture.Contour(dl, ou, fin, Teintes.Filet, rond * E);
+        return rendu;
+    }
+
+    public static float LargeurSegment(IReadOnlyList<string> noms, float marge, int px = 13)
+    {
+        var l = 0f;
+        foreach (var n in noms) l += LargeurChoix(n, marge, px);
+        return l;
+    }
+
+    /// <summary>Mesuré en gras, choisi ou non : le choix ne fait pas bouger les
+    /// autres.</summary>
+    private static float LargeurChoix(string nom, float marge, int px)
+        => MathF.Ceiling(Texte.Mesurer(nom, Police.Gras(px)).X + marge * 2f * E);
+
+    /// <summary>Un bouton de la barre de titre : un signe, et un fond sous le
+    /// curseur.</summary>
+    public static bool Signe(string id, Vector2 ou, float cote, string aide, Action<ImDrawListPtr, Vector2, Vector4> tracer)
+    {
+        var g = Zone(id, ou, new Vector2(cote));
+        var dl = ImGui.GetWindowDrawList();
+        if (g.Dessus) Peinture.Plein(dl, ou, ou + new Vector2(cote), Teintes.Onglet, Teintes.RondTuile * E);
+        tracer(dl, ou + new Vector2(cote * 0.5f), g.Dessus ? Teintes.Encre : Teintes.Encre2);
+        Infobulle(aide);
         return g.Clic;
     }
 }

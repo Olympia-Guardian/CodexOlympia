@@ -3,12 +3,12 @@ using System.Numerics;
 namespace CodexOlympia.Ui;
 
 /// <summary>
-/// Les jetons de <c>src/styles.css</c>, recopiés à l'identique (PLG-R41).
+/// Les couleurs de l'interface (PLG-R41) : le fond sombre du jeu, le bronze de
+/// ses cadres, et rien d'autre qui brille.
 ///
-/// Deux langages de couleur qu'on ne mélange jamais : l'or est la marque et
-/// n'habille que ce qui agit, le bleu est l'avancement et rien d'autre. Le
-/// vert, l'ambre et le rouge gardent le sens du site. Aucune couleur ne porte
-/// seule une information (PLG-R43).
+/// Le bronze habille ce qui agit et ce qui est choisi. Le vert dit « c'est
+/// fini », le rouge dit « ça ne va pas durer ». Aucune couleur ne porte seule
+/// une information : un mot, une coche ou un nombre l'accompagne (PLG-R43).
 /// </summary>
 internal static class Teintes
 {
@@ -18,42 +18,51 @@ internal static class Teintes
         (rvb & 0xFF) / 255f,
         a);
 
-    public static readonly Vector4 Page = Hex(0x0D0D0D);
-    public static readonly Vector4 Surface = Hex(0x1A1A19);
-    public static readonly Vector4 Surface2 = Hex(0x232322);
-    public static readonly Vector4 Filet = Hex(0x2C2C2A);
+    /// <summary>Le fond des bandeaux : barre de titre, rail, en-têtes.</summary>
+    public static readonly Vector4 Bandeau = Hex(0x2A2A29);
+    public static readonly Vector4 Fond = Hex(0x222222);
+    /// <summary>Le creux : ce qui se pose sur le fond, cartes et champs.</summary>
+    public static readonly Vector4 Puits = Hex(0x1B1B1B);
+    /// <summary>La piste d'une jauge ou d'un interrupteur éteint.</summary>
+    public static readonly Vector4 Piste = Hex(0x0F0F0F);
+    /// <summary>Le voile posé sur une image pour qu'on lise par-dessus.</summary>
+    public static readonly Vector4 Voile = Hex(0x161616);
 
-    public static readonly Vector4 Encre = Hex(0xFFFFFF);
-    public static readonly Vector4 Encre2 = Hex(0xC3C2B7);
-    public static readonly Vector4 Discret = Hex(0x898781);
+    public static readonly Vector4 Encre = Hex(0xF0EEEA);
+    public static readonly Vector4 Encre2 = Hex(0xC9C5BD);
+    public static readonly Vector4 Discret = Hex(0xA8A39A);
 
-    public static readonly Vector4 Or = Hex(0xD6B26B);
-    public static readonly Vector4 Bleu = Hex(0x3987E5);
-    public static readonly Vector4 Vert = Hex(0x0CA30C);
-    public static readonly Vector4 Ambre = Hex(0xFAB219);
-    public static readonly Vector4 Rouge = Hex(0xD03B3B);
+    public static readonly Vector4 Bronze = Hex(0x9C7443);
+    public static readonly Vector4 BronzeHaut = Hex(0xCFA56A);
+    public static readonly Vector4 BronzeBas = Hex(0x553D22);
+    public static readonly Vector4 Filet = Hex(0xCFA56A, 0.22f);
 
-    /// <summary>L'encre posée sur l'or : le site écrit ses boutons principaux
-    /// en sombre.</summary>
-    public static readonly Vector4 SurOr = Hex(0x171716);
+    /// <summary>Le fond de ce qui est choisi, et l'encre qui va dessus.</summary>
+    public static readonly Vector4 Onglet = Hex(0x46423B);
+    public static readonly Vector4 SurOnglet = Hex(0xFFF8EA);
+    /// <summary>L'encre posée sur le bronze ou sur le vert.</summary>
+    public static readonly Vector4 SurBronze = Hex(0x0E0E0E);
 
-    public const float RondCarte = 12f;
-    public const float RondTuile = 8f;
-    public const float RondFenetre = 12f;
+    public static readonly Vector4 Bien = Hex(0x8FC46A);
+    public static readonly Vector4 Alerte = Hex(0xE0775E);
+
+    /// <summary>La teinte qui passe la carte du jeu, bleue, au parchemin
+    /// sombre : elle se multiplie avec l'image.</summary>
+    public static readonly Vector4 Carte = Hex(0x92805F);
+
+    public const float RondFenetre = 6f;
+    public const float RondBloc = 5f;
+    public const float RondTuile = 4f;
 
     public static Vector4 Alpha(Vector4 c, float a) => c with { W = a };
 
+    /// <summary>La même couleur, plus effacée, sans perdre la transparence
+    /// qu'elle avait déjà.</summary>
+    public static Vector4 Attenuer(Vector4 c, float part) => c with { W = c.W * part };
+
     public static Vector4 Eclaircir(Vector4 c, float t) => Vector4.Lerp(c, Vector4.One, t) with { W = c.W };
 
-    public static Vector4 Melanger(Vector4 fond, Vector4 accent, float part)
-        => Vector4.Lerp(fond, accent, part) with { W = fond.W };
-
-    /// <summary>La couleur d'un avancement, comme l'application la choisit
-    /// (<c>JaugesCollections.tsx</c>) : fini en vert, puis par tiers.</summary>
-    public static Vector4 Avancement(int fait, int total)
-    {
-        if (total > 0 && fait >= total) return Vert;
-        var part = total > 0 ? (float)fait / total : 0f;
-        return part < 1f / 3f ? Rouge : part < 2f / 3f ? Ambre : Bleu;
-    }
+    /// <summary>La couleur d'un avancement : fini en vert, sinon le
+    /// bronze.</summary>
+    public static Vector4 Avancement(int fait, int total) => total > 0 && fait >= total ? Bien : Bronze;
 }

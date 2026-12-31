@@ -162,6 +162,47 @@ public static class Photo
         ("beastmaster", ["XBMMonsterNotebook"]),
     ];
 
+    /// <summary>Vrai quand le plugin sait seul que cette étape est devenue
+    /// lisible : par ce que dit le client, ou par l'ouverture d'une
+    /// fenêtre.</summary>
+    public static bool SeGuette(string etape)
+    {
+        if (RelireALOuverture.Any(r => r.Etape == etape)) return true;
+        switch (etape)
+        {
+            case "achievements":
+            case "armoires":
+            case "outfitpieces":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Vrai quand le jeu tient maintenant ce qui manquait à cette étape
+    /// (PLG-R90) : sa fenêtre vient d'être ouverte. Faux pour les étapes dont le
+    /// client ne dit rien.</summary>
+    public static unsafe bool Arrivee(string etape)
+    {
+        var ui = UIState.Instance();
+        if (ui is null) return false;
+        switch (etape)
+        {
+            case "achievements":
+                return ui->Achievement.IsLoaded();
+            case "armoires":
+                return ui->Cabinet.IsCabinetLoaded();
+            case "outfitpieces":
+                var mirage = MirageManager.Instance();
+                return mirage is not null && mirage->PrismBoxLoaded;
+            case "beastmaster":
+                var xbm = XBMManager.Instance();
+                return xbm is not null && xbm->State == XBMManager.DataState.Received;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>Les étapes qui lisent ce qu'une autre a trouvé : les pièces de
     /// tenue se cherchent aussi dans l'armoire, qui doit donc être lue avant.</summary>
     private static readonly (string Etape, string Avant)[] Dependances = [("outfitpieces", "armoires")];

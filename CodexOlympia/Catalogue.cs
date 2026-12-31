@@ -130,6 +130,37 @@ public sealed record Tenue(uint Id, string Fr, string En, IReadOnlyList<Piece> P
 public sealed record Declaree(string Cle, string Fr, string En, uint Icone, bool AOuvrir, bool Essayable)
 {
     public string Nom => Mots.Fr ? Fr : En;
+
+    /// <summary>Le nom court, pour une colonne étroite.</summary>
+    public (string Fr, string En) Bref { get; init; } = (Fr, En);
+
+    /// <summary>Le nom d'une seule entrée : « Monture » pour les
+    /// montures.</summary>
+    public (string Fr, string En) Un { get; init; } = (Fr, En);
+
+    /// <summary>Le nom parmi les collections de sa rubrique : les vues et les
+    /// vents ne s'appellent « Exploration » que vues de loin.</summary>
+    public (string Fr, string En) Onglet { get; init; } = (Fr, En);
+
+    public string NomOnglet => Mots.Fr ? Onglet.Fr : Onglet.En;
+
+    public string NomBref => Mots.Fr ? Bref.Fr : Bref.En;
+
+    public string NomUn => Mots.Fr ? Un.Fr : Un.En;
+}
+
+/// <summary>
+/// Une rubrique de la fenêtre, telle que l'application range ses collections :
+/// une collection seule, ou plusieurs sous un même nom, comme les trois de la
+/// mode. <c>Membres</c> est tout ce qui s'y montre, <c>Comptees</c> ce que son
+/// compte additionne : les pièces de tenue se regardent sous les tenues sans
+/// compter avec elles.
+/// </summary>
+public sealed record Rubrique(
+    string Cle, string Fr, string En, uint Icone,
+    IReadOnlyList<Declaree> Membres, IReadOnlyList<Declaree> Comptees)
+{
+    public string Nom => Mots.Fr ? Fr : En;
 }
 
 /// <summary>
@@ -152,6 +183,17 @@ public sealed class Catalogue
     /// collections, et avant chacune ce qui vit dedans sans avoir de fichier à
     /// soi, comme les pièces de tenue avant les tenues.</summary>
     public List<Declaree> Affichees { get; } = [];
+
+    /// <summary>Les rubriques de la fenêtre, dans l'ordre de l'application.</summary>
+    public List<Rubrique> Rubriques { get; } = [];
+
+    /// <summary>La rubrique où se range une collection montrée, ou rien.</summary>
+    public Rubrique? RubriqueDe(string cle) => Rubriques.FirstOrDefault(r => r.Membres.Any(m => m.Cle == cle));
+
+    /// <summary>Le temps que demande une vue du carnet, quand elle en demande un :
+    /// les noms anglais des ciels qui conviennent, par numéro d'exploration. Le
+    /// client ne le dit nulle part.</summary>
+    public Dictionary<uint, string[]> Ciels { get; } = new();
 
     /// <summary>La déclaration d'une clé montrée, ou rien.</summary>
     public Declaree? Declaration(string cle) => Affichees.FirstOrDefault(c => c.Cle == cle);
@@ -270,6 +312,21 @@ public sealed class Catalogue
     {
         if (!Noms.TryGetValue(cle, out var noms) || !noms.TryGetValue(id, out var n)) return string.Empty;
         return Mots.Fr ? n.En : n.Fr;
+    }
+
+    /// <summary>
+    /// Les deux noms à montrer pour une entrée que le jeu nomme
+    /// <paramref name="duJeu"/>. Le nom du jeu passe devant, sauf quand la
+    /// fenêtre parle une autre langue que le client : le nom de sa langue le
+    /// remplace, et celui du jeu passe dessous.
+    /// </summary>
+    public (string Nom, string Autre) NomsDe(string cle, uint id, string duJeu)
+    {
+        var autre = AutreNom(cle, id);
+        if (autre.Length == 0) return (duJeu, string.Empty);
+        if (!autre.Equals(duJeu, StringComparison.OrdinalIgnoreCase)) return (duJeu, autre);
+        var nom = Nom(cle, id);
+        return nom.Equals(duJeu, StringComparison.OrdinalIgnoreCase) ? (duJeu, string.Empty) : (nom, duJeu);
     }
 
     /// <summary>Les tenues et leurs pièces.</summary>
@@ -544,6 +601,54 @@ public sealed class Catalogue
             if (dans.TryGetValue(c.Cle, out var l)) Affichees.AddRange(l);
             Affichees.Add(c);
         }
+        LireRubriques(racine, collections, dans);
+    }
+
+    /// <summary>
+    /// Range les collections en rubriques, comme l'application : une famille
+    /// fondue sous un seul nom fait une rubrique, une autre en fait une par
+    /// collection. Une collection dont la famille n'est pas déclarée garde la
+    /// sienne, à la fin : rien ne se perd.
+    /// </summary>
+    private void LireRubriques(JsonElement racine, List<Declaree> collections, Dictionary<string, List<Declaree>> dans)
+    {
+        Rubriques.Clear();
+        var parFamille = new Dictionary<string, List<Declaree>>();
+        var rangs = collections.ToDictionary(c => c.Cle);
+        foreach (var e in racine.GetProperty("collections").EnumerateArray())
+        {
+            if (!rangs.TryGetValue(Texte(e, "cle"), out var c)) continue;
+            var famille = Texte(e, "famille");
+            if (famille.Length == 0) famille = c.Cle;
+            if (!parFamille.TryGetValue(famille, out var l)) parFamille[famille] = l = [];
+            l.Add(c);
+        }
+        if (racine.TryGetProperty("familles", out var jf) && jf.ValueKind == JsonValueKind.Array)
+            foreach (var f in jf.EnumerateArray())
+            {
+                var cle = Texte(f, "cle");
+                if (!parFamille.Remove(cle, out var membres)) continue;
+                if (f.TryGetProperty("noms", out var jn) && jn.ValueKind == JsonValueKind.Object)
+                {
+                    var tete = membres.FirstOrDefault(m => m.Cle == Texte(f, "tete")) ?? membres[0];
+                    var fr = Texte(jn, "fr");
+                    var en = Texte(jn, "en");
+                    if (fr.Length == 0) fr = en.Length > 0 ? en : tete.Fr;
+                    if (en.Length == 0) en = fr;
+                    Rubriques.Add(new Rubrique(cle, fr, en, tete.Icone, membres, membres));
+                }
+                else
+                {
+                    foreach (var m in membres) Seule(m);
+                }
+            }
+        foreach (var reste in parFamille.Values)
+            foreach (var m in reste)
+                Seule(m);
+
+        void Seule(Declaree c) => Rubriques.Add(new Rubrique(
+            c.Cle, c.Bref.Fr, c.Bref.En, c.Icone,
+            dans.TryGetValue(c.Cle, out var l) ? [c, .. l] : [c], [c]));
     }
 
     /// <summary>Une entrée de la déclaration, ou rien si elle n'a pas de clé.
@@ -569,7 +674,26 @@ public sealed class Catalogue
             fenetre = jj.TryGetProperty("fenetre", out var jf) && jf.ValueKind == JsonValueKind.True;
             essayable = jj.TryGetProperty("essayable", out var je) && je.ValueKind == JsonValueKind.True;
         }
-        return new Declaree(cle, fr, en, icone, fenetre, essayable);
+        var bref = Nommer("short");
+        return new Declaree(cle, fr, en, icone, fenetre, essayable)
+        {
+            Bref = bref,
+            Onglet = e.TryGetProperty("carte", out var jc) && jc.ValueKind == JsonValueKind.Object
+                     && Texte(jc, "fr") is { Length: > 0 } cf && Texte(jc, "en") is { Length: > 0 } ce
+                ? (cf, ce)
+                : bref,
+            Un = Nommer("one"),
+        };
+
+        // Un nom que la déclaration ne donne pas se rabat sur le nom entier.
+        (string Fr, string En) Nommer(string forme)
+        {
+            if (!e.TryGetProperty("noms", out var noms) || noms.ValueKind != JsonValueKind.Object
+                || !noms.TryGetProperty(forme, out var j) || j.ValueKind != JsonValueKind.Object) return (fr, en);
+            var a = Texte(j, "fr");
+            var b = Texte(j, "en");
+            return (a.Length > 0 ? a : fr, b.Length > 0 ? b : en);
+        }
     }
 
     private void Lire(string cle, string texte, bool detaillee)
@@ -602,6 +726,11 @@ public sealed class Catalogue
                 if (v.Count > 1) variantes[id] = [.. v];
             }
             if (e.TryGetProperty("leve", out var jl) && jl.ValueKind == JsonValueKind.True) Mandats.Add(id);
+            if (e.TryGetProperty("meteoEn", out var jc) && jc.ValueKind == JsonValueKind.Array && jc.GetArrayLength() > 0)
+                Ciels[id] =
+                [
+                    .. jc.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? string.Empty),
+                ];
 
             if (details is not null)
             {
