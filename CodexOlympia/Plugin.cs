@@ -46,7 +46,15 @@ public sealed partial class Plugin : IDalamudPlugin
 
     private readonly WindowSystem fenetres = new("CodexOlympia");
     private readonly Fenetre fenetre;
-    private readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    /// <summary>Le catalogue pèse vingt mégaoctets tel quel, dix fois moins
+    /// compressé : sans le demander, le serveur l'envoie entier.</summary>
+    private readonly HttpClient http = new(new HttpClientHandler
+    {
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(30),
+    };
 
     public Reglages Reglages { get; }
 
@@ -192,6 +200,14 @@ public sealed partial class Plugin : IDalamudPlugin
     public IReadOnlyDictionary<string, List<Entree>> Tables { get; private set; } =
         new Dictionary<string, List<Entree>>();
     public List<Releve> Releves { get; private set; } = [];
+
+    /// <summary>Le personnage que <see cref="Releves"/> decrit (PLG-R79).</summary>
+    private ulong relevesPour;
+
+    /// <summary>Vrai quand la passe en cours appartient a la chaine de
+    /// revérification, faux pour une collection relue a la demande.</summary>
+    private bool passeDeChaine;
+
     /// <summary>Ce que la derniere lecture a vu dans les depots.</summary>
     public Coffre? Coffre { get; private set; }
 
@@ -381,7 +397,6 @@ public sealed partial class Plugin : IDalamudPlugin
 
         Visage = new Visage(http, textures, journal, SurLeFilDuJeu);
         Lieux = new Lieux(donnees, journal);
-        Lieux.Batir();
         // Le rapport du front bozjien vit là où FFXIVClientStructs ne décrit
         // rien : ses deux places se cherchent une fois, par leurs signatures
         // (PLG-R78).
@@ -600,8 +615,10 @@ public sealed partial class Plugin : IDalamudPlugin
         if (cat is null || !cat.Pret || LectureEnCours) return;
         Dernier = null;
         Releves = [];
+        relevesPour = ContentId;
         Coffre = null;
         evalue = false;
+        passeDeChaine = true;
         file.Clear();
         foreach (var cle in Photo.Ordre(cat)) file.Enqueue(cle);
         Faites = 0;
@@ -614,20 +631,52 @@ public sealed partial class Plugin : IDalamudPlugin
     }
 
     /// <summary>
-    /// Relit sans geste ce qui sent le retard, jusqu'au plafond. Sur toutes les
-    /// collections : le retard n'est pas une affaire de collection mais de
-    /// moment.
+    /// Oublie la lecture en cours et ce qu'elle a rapporte (PLG-R79). Une photo
+    /// ne dit pas de qui elle est : c'est le jeton qui le dit. Gardee au
+    /// changement de personnage, celle du precedent partait donc sur la fiche
+    /// du suivant, et un envoi ne se reprend pas.
+    /// </summary>
+    private void OublierLecture()
+    {
+        file.Clear();
+        Faites = 0;
+        AFaire = 0;
+        Releves = [];
+        relevesPour = 0;
+        Coffre = null;
+        Dernier = null;
+        douteuses.Clear();
+        EnVerification = false;
+        reverifieA = 0;
+        evalue = true;
+        nouveautes = null;
+        OublierGalerie();
+    }
+
+    /// <summary>
+    /// La fin d'une passe : la chaine conclut, ou programme une relecture.
     ///
-    /// La chaine s'arrete aussi quand une passe ne change rien (PLG-R56). Une
+    /// Elle s'arrete aussi quand une passe ne change rien (PLG-R56). Une
     /// revérification attend que le jeu finisse de charger ; deux passes qui
     /// disent la meme chose, a deux secondes d'intervalle, disent qu'il ne
     /// charge plus rien, et une troisieme ferait attendre le joueur pour la
     /// meme reponse. Le plafond reste, pour ce qui changerait a chaque fois
     /// sans jamais se stabiliser.
+    ///
+    /// Elle conclut tout de suite : l'attente separe deux lectures, et il n'y a
+    /// rien a attendre quand aucune autre ne suit.
     /// </summary>
-    private void Reverifier()
+    private void FinirLaPasse()
     {
         RecalculerDouteuses();
+        if (!EnVerification) return;
+        // Une collection relue a la demande pendant l'attente n'est pas une
+        // passe de la chaine : la comparer conclurait sans avoir rien relu.
+        if (!passeDeChaine && douteuses.Count > 0)
+        {
+            reverifieA = -1;
+            return;
+        }
         var maintenant = Empreinte();
         var fige = douteuses.Count > 0 && maintenant == empreinte;
         empreinte = maintenant;
@@ -642,7 +691,16 @@ public sealed partial class Plugin : IDalamudPlugin
             EnVerification = false;
             return;
         }
+        reverifieA = -1; // a programmer au prochain tour
+    }
+
+    /// <summary>Relit sans geste ce qui sent le retard. Sur toutes les
+    /// collections : le retard n'est pas une affaire de collection mais de
+    /// moment.</summary>
+    private void Reverifier()
+    {
         relectures++;
+        passeDeChaine = true;
         foreach (var cle in douteuses) file.Enqueue(cle);
         Faites = 0;
         AFaire = file.Count;
@@ -676,6 +734,8 @@ public sealed partial class Plugin : IDalamudPlugin
         if (cat is null || !cat.Pret || LectureEnCours) return;
         Dernier = null;
         evalue = false;
+        passeDeChaine = false;
+        if (Releves.Count == 0) relevesPour = ContentId;
         var etape = EtapeDe(cle);
         if (etape is "armoires" or "outfitpieces")
         {
@@ -727,6 +787,8 @@ public sealed partial class Plugin : IDalamudPlugin
         {
             file.Clear();
             AFaire = 0;
+            reverifieA = 0;
+            EnVerification = false;
             return;
         }
         var cle = file.Peek();
@@ -762,6 +824,9 @@ public sealed partial class Plugin : IDalamudPlugin
             var anciens = EmisPar(cle);
             Releves.RemoveAll(r => anciens.Contains(r.Cle));
             Releves.AddRange(produits);
+            // La liste reste la meme et son contenu change : le neuf compte
+            // avant cette etape ne vaut plus.
+            nouveautes = null;
             Coffre = coffre;
             if (cle == "armoires" && coffre is not null) RetenirDepots(coffre);
             file.Dequeue();
@@ -769,8 +834,7 @@ public sealed partial class Plugin : IDalamudPlugin
             if (file.Count == 0)
             {
                 OublierGalerie();
-                RecalculerDouteuses();
-                if (EnVerification) reverifieA = -1;
+                FinirLaPasse();
             }
         }
         catch (Exception e)
@@ -787,7 +851,7 @@ public sealed partial class Plugin : IDalamudPlugin
 
     public void Envoyer()
     {
-        if (EnvoiEnCours || Releves.Count == 0) return;
+        if (EnvoiEnCours || Releves.Count == 0 || relevesPour != ContentId) return;
         var jeton = Jeton;
         if (jeton.Length == 0) return;
 
@@ -856,13 +920,16 @@ public sealed partial class Plugin : IDalamudPlugin
         var id = ContentId;
         if (id == 0) return;
         if (!Reglages.Depots.TryGetValue(id, out var d)) Reglages.Depots[id] = d = new Depots();
+        // Rien ne s'ecrit si rien n'a bouge : les reglages pesent plusieurs
+        // centaines de kilo-octets, s'ecrivent sur le fil du jeu, et la synchro
+        // automatique passe ici toutes les cinq minutes.
         var change = false;
-        if (coffre.Coiffeuse.Count > 0)
+        if (coffre.Coiffeuse.Count > 0 && !coffre.Coiffeuse.SetEquals(d.Coiffeuse))
         {
             d.Coiffeuse = [.. coffre.Coiffeuse];
             change = true;
         }
-        if (coffre.ArmoireLue)
+        if (coffre.ArmoireLue && !coffre.Armoire.SetEquals(d.Armoire))
         {
             d.Armoire = [.. coffre.Armoire];
             change = true;

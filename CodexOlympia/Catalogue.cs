@@ -341,76 +341,30 @@ public sealed class Catalogue
         var local = File.Exists(marque) ? File.ReadAllText(marque) : "";
         var perime = distant.Length > 0 && distant != local;
 
+        // Ce qui n'a pas pu se mettre à jour la dernière fois se redemande seul,
+        // même si la date du catalogue n'a pas bougé depuis.
+        var retard = Path.Combine(cache, "a-reprendre.txt");
+        HashSet<string> aReprendre = File.Exists(retard) ? [.. await File.ReadAllLinesAsync(retard)] : [];
+        var manques = new List<string>();
+
         foreach (var cle in cat.Collections.Select(c => c.Cle))
         {
-            var fichier = Path.Combine(cache, cle + ".json");
-            string? texte = null;
-            if (!perime && File.Exists(fichier))
-            {
-                texte = await File.ReadAllTextAsync(fichier);
-            }
-            else
-            {
-                try
-                {
-                    texte = await http.GetStringAsync($"{racine}/{cle}.json");
-                    await File.WriteAllTextAsync(fichier, texte);
-                }
-                catch
-                {
-                    // Réseau absent, ou fichier pas encore publié : ce qu'on a
-                    // en cache, sinon rien pour cette collection.
-                    if (File.Exists(fichier)) texte = await File.ReadAllTextAsync(fichier);
-                }
-            }
-
-            if (texte is null)
-            {
-                // Une collection sans catalogue est une collection vide : on
-                // ne lit rien pour elle et on n'envoie rien, mais les autres
-                // continuent. Elle ne doit pas bloquer le plugin entier.
-                cat.Ids[cle] = [];
-                cat.Objets[cle] = new();
-                cat.Noms[cle] = new();
-                cat.Variantes[cle] = new();
-                continue;
-            }
-            cat.Lire(cle, texte, detaillee(cle));
+            if (await Prendre(cle, texte => cat.Lire(cle, texte, detaillee(cle)))) continue;
+            // Une collection sans catalogue est une collection vide : on ne lit
+            // rien pour elle et on n'envoie rien, mais les autres continuent.
+            // Elle ne doit pas bloquer le plugin entier.
+            cat.Ids[cle] = [];
+            cat.Objets[cle] = new();
+            cat.Noms[cle] = new();
+            cat.Variantes[cle] = new();
         }
 
         // Les événements, à part : leur absence n'empêche rien, la galerie s'en
         // tient alors à la marque du catalogue.
-        {
-            var fichier = Path.Combine(cache, "events.json");
-            string? texte = null;
-            if (!perime && File.Exists(fichier))
-            {
-                texte = await File.ReadAllTextAsync(fichier);
-            }
-            else
-            {
-                try
-                {
-                    texte = await http.GetStringAsync($"{racine}/events.json");
-                    await File.WriteAllTextAsync(fichier, texte);
-                }
-                catch
-                {
-                    if (File.Exists(fichier)) texte = await File.ReadAllTextAsync(fichier);
-                }
-            }
-            if (texte is not null)
-            {
-                try
-                {
-                    cat.LireEvenements(texte);
-                }
-                catch
-                {
-                    // Un fichier qui a changé de forme ne fait pas tomber le catalogue.
-                }
-            }
-        }
+        await Prendre("events", cat.LireEvenements);
+
+        if (manques.Count > 0) await File.WriteAllLinesAsync(retard, manques);
+        else if (aReprendre.Count > 0) File.Delete(retard);
 
         // La base du classement, publiée avec les catalogues. Absente, rien
         // n'est écarté : les tuiles comptent tout, comme avant. Elle se
@@ -436,6 +390,46 @@ public sealed class Catalogue
         if (perime && cat.Pret) File.WriteAllText(marque, distant);
         cat.Date = distant.Length > 0 ? distant : local;
         return cat;
+
+        // Un fichier du catalogue, lu du cache tant qu'il est à jour, du réseau
+        // sinon, et du cache encore si le réseau n'a rien donné de lisible.
+        // Faux si rien ne se lit : la perte s'arrête à ce fichier (PLG-R80).
+        async Task<bool> Prendre(string nom, Action<string> lire)
+        {
+            var fichier = Path.Combine(cache, nom + ".json");
+            var vieux = perime || aReprendre.Contains(nom);
+            if (!vieux && await DuCache()) return true;
+            var lu = false;
+            try
+            {
+                var texte = await http.GetStringAsync($"{racine}/{nom}.json");
+                // Lu avant d'être gardé : pour un fichier qui lui manque, le site
+                // répond sa page d'accueil, et elle ne doit pas remplacer le bon.
+                lire(texte);
+                lu = true;
+                await File.WriteAllTextAsync(fichier, texte);
+                return true;
+            }
+            catch
+            {
+                manques.Add(nom);
+            }
+            return lu || (vieux && await DuCache());
+
+            async Task<bool> DuCache()
+            {
+                if (!File.Exists(fichier)) return false;
+                try
+                {
+                    lire(await File.ReadAllTextAsync(fichier));
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
     }
 
     /// <summary>Un fichier du catalogue : celui du cache tant qu'il n'est pas
@@ -448,6 +442,10 @@ public sealed class Catalogue
         try
         {
             var texte = await http.GetStringAsync($"{racine}/{nom}");
+            // Une page d'accueil servie à la place du fichier s'arrête ici.
+            using (JsonDocument.Parse(texte))
+            {
+            }
             await File.WriteAllTextAsync(fichier, texte);
             return texte;
         }
@@ -581,6 +579,8 @@ public sealed class Catalogue
             ? doc.RootElement
             : doc.RootElement.EnumerateObject().First().Value;
 
+        // Une première lecture a pu s'arrêter en route : les tenues repartent de rien.
+        if (cle == "outfits") Tenues.Clear();
         var ids = new List<uint>();
         var objets = new Dictionary<uint, uint>();
         var noms = new Dictionary<uint, (string Fr, string En)>();
@@ -647,6 +647,8 @@ public sealed class Catalogue
         var liste = doc.RootElement.ValueKind == JsonValueKind.Array
             ? doc.RootElement
             : doc.RootElement.EnumerateObject().First().Value;
+        Evenements.Clear();
+        donnePar.Clear();
         foreach (var e in liste.EnumerateArray())
         {
             if (e.ValueKind != JsonValueKind.Object) continue;

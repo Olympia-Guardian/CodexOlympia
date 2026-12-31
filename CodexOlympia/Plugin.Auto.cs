@@ -63,6 +63,7 @@ public sealed partial class Plugin
     private void SurDeconnexion(int type, int code)
     {
         prochaineLecture = 0;
+        OublierLecture();
         Photo.RetenirMarques(Catalogue, dernierPerso);
         // Le rapport du front bozjien aussi : ce que ce personnage laisse se
         // retient, et la demande se refera à la connexion suivante (PLG-R78).
@@ -110,6 +111,9 @@ public sealed partial class Plugin
         MoinsDeMouvement = pi.UiBuilder.ShouldUseReducedMotion;
         // Le visage ne se demande que si quelqu'un regarde (PLG-R40).
         if (fenetre.IsOpen) Visage.Assurer(ContentId, Jeton, maintenant);
+        // Une lecture qui aurait survecu au changement de personnage ne vaut
+        // rien pour celui-ci (PLG-R79).
+        if (ContentId != 0 && relevesPour != ContentId && (LectureEnCours || Releves.Count > 0)) OublierLecture();
         Avancer(maintenant);
 
         if (!Reglages.SyncAuto) return;

@@ -20,8 +20,9 @@ public sealed record Lieu(uint Territoire, uint Carte, float X, float Z, string 
 /// table des positions en connaît moins de la moitié, les fichiers de zone
 /// presque tous. Ce qui reste sans lieu n'offre pas de geste.
 ///
-/// L'index des marchands se bâtit une fois, en arrière-plan, parce qu'il lit
-/// un fichier par zone : une seconde, que le joueur ne doit pas sentir.
+/// L'index des marchands se bâtit une fois, à la première ouverture de la
+/// galerie et en arrière-plan, parce qu'il lit un fichier par zone : deux
+/// secondes, que le joueur ne doit pas sentir.
 /// </summary>
 public sealed class Lieux
 {
@@ -51,8 +52,20 @@ public sealed class Lieux
     /// <summary>Vrai quand l'index des marchands est bâti.</summary>
     public bool Pret => pret;
 
-    /// <summary>Bâtit l'index des marchands, hors du fil du jeu.</summary>
-    public void Batir() => _ = Task.Run(() =>
+    private bool lance;
+
+    /// <summary>Bâtit l'index des marchands s'il ne l'est pas encore. Seule la
+    /// galerie s'en sert : elle le demande en s'ouvrant, et le jeu ne lit plus
+    /// toutes les zones à chaque lancement pour qui n'y va pas.</summary>
+    public void Assurer()
+    {
+        if (lance) return;
+        lance = true;
+        Batir();
+    }
+
+    /// <summary>L'index se bâtit hors du fil du jeu.</summary>
+    private void Batir() => _ = Task.Run(() =>
     {
         try
         {

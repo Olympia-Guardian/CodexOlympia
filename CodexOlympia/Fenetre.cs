@@ -925,6 +925,7 @@ public sealed class Fenetre : Window, IDisposable
     /// </summary>
     private void PageGalerie()
     {
+        plugin.Lieux.Assurer();
         if (plugin.Tables.Count == 0)
         {
             CarteMot(Mots.GalerieVide, Teintes.Ambre);

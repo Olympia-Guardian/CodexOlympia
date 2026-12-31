@@ -139,6 +139,13 @@ public static class Photo
     /// et le client répondait « débloqué » pour toutes (PLG-R64).</summary>
     private const int LectureParDalamud = 2;
 
+    /// <summary>La façon de lire des lunettes, par leur numéro dans la table du
+    /// jeu. Elles se lisaient par la ligne de leur magazine, et il en venait
+    /// trop : ce que cette lecture-là avait envoyé ne sert plus de référence
+    /// (PLG-R64), sans quoi chaque lecture croit en avoir perdu et se relit
+    /// pour rien.</summary>
+    private const int LectureParNumero = 2;
+
     /// <summary>
     /// Les collections que le client ne garde que le temps qu'une de leurs
     /// fenêtres reste ouverte, et ces fenêtres : le plugin les relit à leur
@@ -668,7 +675,7 @@ public static class Photo
         var complet = portee.Count == ids.Length;
         return new Releve(
             cle, trouves, complet ? null : portee, ids.Length, null, null,
-            complet ? Limite.Aucune : Limite.Capacite);
+            complet ? Limite.Aucune : Limite.Capacite, Maniere: LectureParNumero);
     }
 
     /// <summary>
