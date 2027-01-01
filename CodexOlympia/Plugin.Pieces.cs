@@ -93,10 +93,9 @@ public sealed partial class Plugin
         if (ContentId == 0 || Catalogue is not { Pret: true } cat) return;
 
         var portees = Portees();
-        var lignes = new List<string>();
-        foreach (var t in ids.Select(id => TenueDe(cat, id)).OfType<Tenue>().Distinct())
-            lignes.Add(Avance(t, portees));
-        if (lignes.Count == 0) return;
+        var tenues = ids.Select(id => TenueDe(cat, id)).OfType<Tenue>().Distinct().ToList();
+        if (tenues.Count == 0) return;
+        var lignes = tenues.Select(t => Avance(t, portees)).ToList();
 
         const int Montrees = 3;
         var texte = string.Join("\n", lignes.Take(Montrees))
@@ -106,7 +105,11 @@ public sealed partial class Plugin
             ? cat.Tenues.SelectMany(t => t.Pieces).First(p => p.Objet == ids[0]).Nom
             : Mots.NPiecesDeTenue(ids.Count);
         var icone = donnees.GetExcelSheet<Item>().GetRowOrDefault(ids[0])?.Icon ?? 0;
-        Prevenir(titre, texte, icone, NotificationType.Info, 8);
+        // La fiche de la tenue montre toutes ses pièces ; la cabine du jeu
+        // empile ce qu'on lui donne.
+        Prevenir(titre, texte, icone, NotificationType.Info, 10, Mots.VoirLaTenue(tenues.Count),
+            () => OuvrirEntree("outfits", tenues[0].Id),
+            () => ids.ForEach(Essayer));
     }
 
     /// <summary>Une tenue et ce que le joueur en a réuni, rangé ou sur lui. Tant

@@ -460,9 +460,12 @@ public sealed partial class Fenetre : Window, IDisposable
         return string.Join("\n", lignes);
     }
 
+    /// <summary>Ouvre l'accueil, qui dit ce qui vient de partir.</summary>
+    public void AllerAccueil() => page = Page.Accueil;
+
     /// <summary>Ouvre la page des collections sur une entrée du
     /// catalogue.</summary>
-    private void Montrer(string cle, uint numero)
+    public void Montrer(string cle, uint numero)
     {
         page = Page.Collections;
         Choisir(cle);

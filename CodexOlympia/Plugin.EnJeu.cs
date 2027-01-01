@@ -1,3 +1,4 @@
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Interface.ImGuiNotification;
@@ -143,12 +144,31 @@ public sealed partial class Plugin
             ? Mots.CocheDansCodex
             : string.Join(", ", parties.Take(3).Select(p => p.Nom))
               + (combien > 3 ? " " + Mots.EtAutres(combien - 3) : string.Empty) + "\n" + Mots.CocheDansCodex;
-        Prevenir(titre, texte, premiere.Icone, NotificationType.Success, 6);
+        // Seule, elle mène à sa fiche ; à plusieurs, à l'accueil, qui les liste.
+        System.Action voir = combien == 1 ? () => OuvrirEntree(premiere.Cle, premiere.Id) : OuvrirAccueil;
+        Prevenir(titre, texte, premiere.Icone, NotificationType.Success, 8, Mots.Voir, voir);
     }
 
-    /// <summary>Une notification à l'écran, avec une image du jeu.</summary>
-    private void Prevenir(string titre, string texte, uint icone, NotificationType genre, int secondes) =>
-        avis.AddNotification(new Notification
+    /// <summary>Ouvre la fenêtre sur la fiche d'une entrée du catalogue.</summary>
+    private void OuvrirEntree(string cle, uint numero)
+    {
+        Ouvrir();
+        fenetre.Montrer(cle, numero);
+    }
+
+    private void OuvrirAccueil()
+    {
+        Ouvrir();
+        fenetre.AllerAccueil();
+    }
+
+    /// <summary>Une notification à l'écran, avec une image du jeu. Un clic,
+    /// dessus ou sur son premier bouton, ouvre ce dont elle parle et la referme ;
+    /// un équipement s'essaie d'un second bouton.</summary>
+    private void Prevenir(string titre, string texte, uint icone, NotificationType genre, int secondes,
+        string motVoir, System.Action voir, System.Action? essayer = null)
+    {
+        var dite = avis.AddNotification(new Notification
         {
             Title = titre,
             Content = texte,
@@ -158,6 +178,30 @@ public sealed partial class Plugin
             Minimized = false,
             InitialDuration = TimeSpan.FromSeconds(secondes),
         });
+        // Un clic sur un bouton est à lui seul : il ne vaut pas un clic sur la
+        // notification.
+        var surUnBouton = false;
+        dite.Click += _ =>
+        {
+            if (!surUnBouton) Voir();
+        };
+        dite.DrawActions += _ =>
+        {
+            if (ImGui.Button(motVoir)) Voir();
+            surUnBouton = ImGui.IsItemHovered();
+            if (essayer is null) return;
+            ImGui.SameLine();
+            if (ImGui.Button(Mots.Essayer)) essayer();
+            surUnBouton |= ImGui.IsItemHovered();
+        };
+        return;
+
+        void Voir()
+        {
+            voir();
+            dite.DismissNow();
+        }
+    }
 
     // ------------------------------------------------- les fenêtres du jeu
 

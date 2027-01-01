@@ -152,6 +152,9 @@ public static partial class Mots
     public static string IlTeManque => D("Il te manque", "You miss it");
     public static string TuLAs => D("Tu l'as", "You have it");
     public static string Essayer => D("Essayer", "Try on");
+    public static string Voir => D("Voir", "View");
+    public static string VoirLaTenue(int n) =>
+        n == 1 ? D("Voir la tenue", "View the outfit") : D("Voir les tenues", "View the outfits");
     public static string PasDeCatalogue => D("Le catalogue arrive, un instant.", "The catalogue is on its way.");
 
     // ----------------------------------------------------------- les réglages
