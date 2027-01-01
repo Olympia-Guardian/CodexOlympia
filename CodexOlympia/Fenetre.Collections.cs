@@ -23,8 +23,10 @@ public sealed partial class Fenetre
     /// jusqu'à elle.</summary>
     private bool galerieViser;
 
-    /// <summary>Le texte cherché dans les noms. Il ne se garde pas, comme dans
-    /// l'application ; les filtres, eux, vivent dans les réglages (PLG-R67).</summary>
+    /// <summary>Le texte cherché dans les noms, de toutes les collections
+    /// (PLG-R95). Il ne se garde pas d'une session à l'autre, comme dans
+    /// l'application ; les filtres, eux, vivent dans les réglages
+    /// (PLG-R67).</summary>
     private string galerieRecherche = string.Empty;
 
     /// <summary>Monte à chaque changement de filtre : la liste gardée se refait.</summary>
@@ -69,17 +71,20 @@ public sealed partial class Fenetre
         }
         var vue = plugin.Vue(galerieCle);
         var visibles = Filtrer(vue.Entrees, vue.Mien);
+        var trouves = Chercher();
         // La fiche ne reste jamais vide : à défaut de choix, la première entrée
-        // qui manque encore et s'obtient.
-        var choisie = vue.Entrees.FirstOrDefault(x => x.Id == galerieChoisi)
+        // qui manque encore et s'obtient. Elle suit ce qu'on cherche.
+        var suit = galerieRecherche.Trim().Length > 0 && visibles.Count > 0 ? visibles : vue.Entrees;
+        var choisie = suit.FirstOrDefault(x => x.Id == galerieChoisi)
                       ?? visibles.FirstOrDefault(x => !vue.Mien.Contains(x.Id) && !Inobtenable(x))
-                      ?? visibles.FirstOrDefault();
+                      ?? visibles.FirstOrDefault()
+                      ?? vue.Entrees.FirstOrDefault(x => !vue.Mien.Contains(x.Id) && !Inobtenable(x));
         if (choisie is not null) galerieChoisi = choisie.Id;
 
         var bas = EnTeteDeCollection(dl, new Vector2(gauche, min.Y), droite);
         ImGui.SetCursorScreenPos(new Vector2(gauche, bas));
         using (var grille = ImRaii.Child($"##grille-{galerieCle}", new Vector2(droite - gauche, max.Y - bas)))
-            if (grille) Grille(vue, visibles, droite - gauche, max.Y - bas);
+            if (grille) Grille(vue, visibles, trouves, droite - gauche, max.Y - bas);
 
         Peinture.Plein(dl, new Vector2(droite, min.Y), max, Teintes.Puits, (Teintes.RondFenetre - 1f) * E,
             ImDrawFlags.RoundCornersBottomRight);
@@ -100,13 +105,13 @@ public sealed partial class Fenetre
                 (Teintes.RondFenetre - 1f) * E, ImDrawFlags.RoundCornersBottom);
     }
 
-    /// <summary>Ouvre une collection, sans rien garder du choix d'avant.</summary>
+    /// <summary>Ouvre une collection, sans rien garder du choix d'avant ; ce qui
+    /// se cherche, lui, reste.</summary>
     private void Choisir(string cle)
     {
         if (galerieCle == cle) return;
         galerieCle = cle;
         galerieChoisi = 0;
-        galerieRecherche = string.Empty;
     }
 
     /// <summary>Ce que la fenêtre garde de la galerie ne vaut plus : les listes
@@ -131,6 +136,7 @@ public sealed partial class Fenetre
         var ou = ImGui.GetCursorScreenPos() + new Vector2(8f, 7f) * E;
         var l = large - 16f * E;
         var i = 0;
+        var trouves = Chercher();
         foreach (var r in Rubriques)
         {
             var a = ou + new Vector2(0f, i++ * Pas * E);
@@ -150,26 +156,32 @@ public sealed partial class Fenetre
             }
 
             var n = Compter(r);
-            if (g.Clic && !choisie) Choisir(r.Membres[0].Cle);
+            // Pendant une recherche, une rubrique dit ce qu'elle a trouvé, et
+            // s'efface quand elle n'a rien.
+            var trouve = TrouvesDans(r, trouves);
+            var force = trouve == 0 ? 0.35f : n is null && trouve is null ? 0.55f : 1f;
+            if (g.Clic && !choisie) Choisir(PremiereDe(r, trouves));
             if (etroite)
             {
-                Images.Poser(dl, r.Icone, new Vector2((a.X + b.X) * 0.5f - 12f * E, a.Y + 3f * E), 24f * E, n is null ? 0.55f : 1f, 4f);
+                Images.Poser(dl, r.Icone, new Vector2((a.X + b.X) * 0.5f - 12f * E, a.Y + 3f * E), 24f * E, force, 4f);
                 Peinture.Jauge(dl, new Vector2(a.X + 5f * E, b.Y - 4.5f * E), l - 10f * E, 2.5f * E,
                     Mouvement.Vers($"##rubrique-{r.Cle}#part", n?.Part ?? 0f), Teintes.Avancement(n?.Fait ?? 0, n?.Lisibles ?? 0));
                 continue;
             }
-            Images.Poser(dl, r.Icone, a + new Vector2(5f, (H - 24f) * 0.5f) * E, 24f * E, n is null ? 0.55f : 1f, 4f);
+            Images.Poser(dl, r.Icone, a + new Vector2(5f, (H - 24f) * 0.5f) * E, 24f * E, force, 4f);
             var x = a.X + 38f * E;
             var lt = b.X - 8f * E - x;
             var p = choisie ? Police.Gras(13) : Police.Normal(13);
             var petit = Police.Normal(12);
             // On arrondit vers le bas : cent pour cent veut dire tout.
-            var mot = n is null ? "…" : $"{(n.Lisibles > 0 ? (int)(100L * n.Fait / n.Lisibles) : 0)} %";
+            var mot = trouve is { } t ? t > 0 ? Mots.Nb(t) : string.Empty
+                : n is null ? "…" : $"{(n.Lisibles > 0 ? (int)(100L * n.Fait / n.Lisibles) : 0)} %";
             var h1 = Texte.Hauteur(p);
             var y = a.Y + (H * E - h1 - 4f * E) * 0.5f;
             var lMot = Texte.ADroite(mot, new Vector2(b.X - 8f * E, y + h1 - Texte.Hauteur(petit) - 0.5f * E),
-                n?.Fini == true ? Teintes.Bien : choisie ? Teintes.Encre2 : Teintes.Discret, petit);
-            Texte.Court(r.Nom, new Vector2(x, y), lt - lMot - 6f * E, choisie ? Teintes.SurOnglet : Teintes.Encre2, p);
+                trouve is not null ? Teintes.BronzeHaut : n?.Fini == true ? Teintes.Bien : choisie ? Teintes.Encre2 : Teintes.Discret, petit);
+            Texte.Court(r.Nom, new Vector2(x, y), lt - lMot - 6f * E,
+                choisie ? Teintes.SurOnglet : trouve == 0 ? Teintes.Discret : Teintes.Encre2, p);
             Peinture.Jauge(dl, new Vector2(x, y + h1 + 1f * E), lt, 3f * E,
                 Mouvement.Vers($"##rubrique-{r.Cle}#part", n?.Part ?? 0f), Teintes.Avancement(n?.Fait ?? 0, n?.Lisibles ?? 0));
         }
@@ -294,11 +306,19 @@ public sealed partial class Fenetre
     {
         using var police = Polices.Avec(Police.Normal(13));
         var h = 30f * E;
+        // La croix se déclare avant le champ, pour prendre la souris la première,
+        // et se dessine après.
+        var croix = new Vector2(ou.X + large - h, ou.Y);
+        var efface = texte.Length > 0 ? Pieces.Zone(id + "-effacer", croix, new Vector2(h)) : default;
+        if (efface.Dessus) Pieces.Bulle(Mots.Effacer);
         using var style = ImRaii.PushStyle(ImGuiStyleVar.FrameRounding, h * 0.5f)
             .Push(ImGuiStyleVar.FramePadding, new Vector2(12f * E, MathF.Max(0f, (h - ImGui.GetTextLineHeight()) * 0.5f)));
         ImGui.SetCursorScreenPos(ou);
         ImGui.SetNextItemWidth(MathF.Max(80f * E, large));
         ImGui.InputTextWithHint(id, aide, ref texte, 64);
+        if (texte.Length == 0) return;
+        Peinture.Croix(ImGui.GetWindowDrawList(), croix + new Vector2(h * 0.5f), 10f * E, efface.Dessus ? Teintes.Encre : Teintes.Encre2);
+        if (efface.Clic) texte = string.Empty;
     }
 
     // ------------------------------------------------ les filtres (PLG-R67)
@@ -310,7 +330,7 @@ public sealed partial class Fenetre
     private HashSet<string> Offerts(string cle)
     {
         if (offertsParCle.TryGetValue(cle, out var deja)) return deja;
-        var ids = plugin.Vue(cle).Entrees.Select(x => plugin.NumeroCatalogue(cle, x.Id));
+        var ids = (plugin.Tables.GetValueOrDefault(cle) ?? []).Select(x => plugin.NumeroCatalogue(cle, x.Id));
         var offerts = Garde.Offerts(plugin.Catalogue, cle, ids, Familles(cle).Genres.Length);
         offertsParCle[cle] = offerts;
         return offerts;
@@ -467,7 +487,7 @@ public sealed partial class Fenetre
         var vus = new HashSet<string>();
         var cat = plugin.Catalogue;
         if (cat is not null)
-            foreach (var x in plugin.Vue(cle).Entrees)
+            foreach (var x in plugin.Tables.GetValueOrDefault(cle) ?? [])
             {
                 var d = cat.Detail(cle, plugin.NumeroCatalogue(cle, x.Id));
                 if (d is null) continue;
@@ -527,12 +547,19 @@ public sealed partial class Fenetre
         return sortie;
     }
 
-    private void Grille(Plugin.VueGalerie vue, List<Entree> visibles, float large, float haut)
+    private void Grille(Plugin.VueGalerie vue, List<Entree> visibles, Resultats trouves, float large, float haut)
     {
         var dl = ImGui.GetWindowDrawList();
         var origine = ImGui.GetCursorScreenPos();
         var x0 = origine.X + 14f * E;
         var y0 = origine.Y + 12f * E;
+        if (visibles.Count == 0 && ChercheEncore) return;
+        if (visibles.Count == 0 && trouves.Ailleurs.Count > 0)
+        {
+            var fin = Ailleurs(dl, trouves, new Vector2(x0, y0), large - 28f * E);
+            Pieces.Reserver(new Vector2(x0, y0), new Vector2(x0 + large - 28f * E, fin + 4f * E));
+            return;
+        }
         if (visibles.Count == 0)
         {
             // Une grille que les filtres ont vidée le dit, avec le geste qui
@@ -583,7 +610,9 @@ public sealed partial class Fenetre
             var ou = new Vector2(MathF.Round(x0 + c * pasX), MathF.Round(y0 + r * pasY));
             Case(dl, visibles[rang], vue.Mien.Contains(visibles[rang].Id), morceaux, ou, cote);
         }
-        Pieces.Reserver(new Vector2(x0, y0), new Vector2(x0 + dispo, y0 + rangees * pasY + 3f * E));
+        var bas = y0 + rangees * pasY + 3f * E;
+        if (trouves.Ailleurs.Count > 0) bas = Ailleurs(dl, trouves, new Vector2(x0, bas + 8f * E), dispo);
+        Pieces.Reserver(new Vector2(x0, y0), new Vector2(x0 + dispo, bas));
     }
 
     /// <summary>Une entrée de la grille : ce qu'on a est net et coché, ce qui
@@ -742,12 +771,12 @@ public sealed partial class Fenetre
         var x = min.X + 16f * E;
         var dedans = large - 32f * E;
         var bas = max.Y - 16f * E;
-        var lieu = LieuDe(e);
-        if (lieu is not null)
+        var pistes = plugin.Pistes(galerieCle, numero, ObjetDe(galerieCle, e.Id));
+        var piste = PisteChoisie(pistes);
+        if (piste is not null)
         {
             bas -= 38f * E;
-            if (Pieces.BoutonOr("##voir-carte", Mots.GalerieVoirCarte, new Vector2(x, bas), new Vector2(dedans, 38f * E)))
-                Lieux.Montrer(lieu);
+            GestesDePiste(piste, e, new Vector2(x, bas), new Vector2(dedans, 38f * E));
             bas -= 8f * E;
         }
         if (Essayable)
@@ -761,11 +790,11 @@ public sealed partial class Fenetre
 
         ImGui.SetCursorScreenPos(new Vector2(min.X + 1f, finImage.Y));
         using var corps = ImRaii.Child($"##fiche-{galerieCle}-{e.Id}", new Vector2(large - 2f, MathF.Max(1f, bas - finImage.Y)));
-        if (corps) Dire(e, aMoi, numero, lieu, dedans);
+        if (corps) Dire(e, aMoi, numero, pistes, piste, dedans);
     }
 
     /// <summary>Le texte de la fiche, qui défile quand il est long.</summary>
-    private void Dire(Entree e, bool aMoi, uint numero, Lieu? lieu, float dedans)
+    private void Dire(Entree e, bool aMoi, uint numero, IReadOnlyList<Piste> pistes, Piste? piste, float dedans)
     {
         var debut = ImGui.GetCursorScreenPos() + new Vector2(15f, 4f) * E;
         var x = debut.X;
@@ -794,21 +823,21 @@ public sealed partial class Fenetre
 
         // Une recette ou un poisson n'a pas de source au catalogue : le dire à
         // chaque fiche n'apprendrait rien.
-        if (detail is not null && (detail.Sources.Count > 0 || Familles(galerieCle).Genres.Length > 0))
+        if (pistes.Count > 0 || (detail is not null && (detail.Sources.Count > 0 || Familles(galerieCle).Genres.Length > 0)))
         {
             y += Texte.Replie(Mots.GalerieObtention, new Vector2(x, y), dedans, Teintes.BronzeHaut, gras) + 5f * E;
-            if (detail.Sources.Count == 0)
+            if (pistes.Count == 0 && detail?.Sources.Count == 0)
                 y += Texte.Replie(Mots.GalerieSourceInconnue, new Vector2(x, y), dedans, Teintes.Discret, corps) + 6f * E;
-            foreach (var src in detail.Sources)
+            foreach (var src in detail?.Sources ?? [])
             {
+                if (DejaDite(src, pistes)) continue;
                 y += Texte.Replie(Mots.Famille(src.Genre), new Vector2(x, y), dedans, Teintes.Encre, gras);
                 if (src.Phrase.Length > 0)
                     y += Texte.Replie(src.Phrase, new Vector2(x, y), dedans, Teintes.Encre2, corps);
                 y += 6f * E;
             }
         }
-        if (lieu is not null && Mots.GalerieChez(lieu.Qui, lieu.Ou) is { Length: > 0 } chez)
-            y += Texte.Replie(chez, new Vector2(x, y), dedans, Teintes.Encre2, corps) + 6f * E;
+        if (piste is not null) y = LesPistes(pistes, piste, new Vector2(x, y), dedans);
         Pieces.Reserver(debut, new Vector2(x + dedans, y));
     }
 
@@ -846,20 +875,6 @@ public sealed partial class Fenetre
         if (!detail.Inobtenable) return ou.Y;
         Pieces.Puce(Mots.GaleriePlusObtenable, ou, Vector4.Zero, Teintes.Alerte, Teintes.Alpha(Teintes.Alerte, 0.6f));
         return ou.Y + 31f * E;
-    }
-
-    /// <summary>Le lieu de l'entrée choisie, gardé tant qu'on regarde la même :
-    /// la question traverse trois tables, et la fiche se redessine à chaque image.</summary>
-    private (string Cle, uint Id, bool Pret) lieuPour;
-    private Lieu? lieuTrouve;
-
-    private Lieu? LieuDe(Entree e)
-    {
-        var clef = (galerieCle, e.Id, plugin.Lieux.Pret);
-        if (lieuPour == clef) return lieuTrouve;
-        lieuPour = clef;
-        lieuTrouve = plugin.Lieux.Pour(galerieCle, e.Id, ObjetDe(galerieCle, e.Id));
-        return lieuTrouve;
     }
 
     /// <summary>L'objet qui déverrouille une entrée, ou zéro. Une pièce, une

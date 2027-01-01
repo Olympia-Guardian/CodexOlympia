@@ -1,28 +1,24 @@
 using System.Collections.Concurrent;
+using System.Numerics;
 using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using Lumina.Data.Files;
 using Lumina.Data.Parsing.Layer;
 using Lumina.Excel.Sheets;
 
 namespace CodexOlympia;
 
-/// <summary>Un endroit du monde : le territoire, sa carte, la position, qui s'y
-/// trouve et comment l'endroit s'appelle.</summary>
-public sealed record Lieu(uint Territoire, uint Carte, float X, float Z, string Qui, string Ou);
-
 /// <summary>
-/// Où se trouve ce qui s'obtient, quand le jeu le sait (PLG-R50).
+/// Chez quel marchand s'obtient un objet, et où il se tient (PLG-R50).
 ///
-/// Deux sources, toutes deux dans le client. Une carte de Triple Triade gagnée
-/// contre un personnage porte, dans sa table, la position exacte de ce
-/// personnage. Un objet vendu contre des gils ou échangé chez un marchand mène
-/// à la boutique, la boutique au marchand, et le marchand à sa position : la
-/// table des positions en connaît moins de la moitié, les fichiers de zone
-/// presque tous. Ce qui reste sans lieu n'offre pas de geste.
+/// Tout est dans le client. Un objet vendu contre des gils ou échangé mène à la
+/// boutique, la boutique au marchand, et le marchand à sa position : la table
+/// des positions en connaît moins de la moitié, les fichiers de zone presque
+/// tous. Les autres endroits du monde sont dans <see cref="Alentours"/>.
 ///
-/// L'index des marchands se bâtit une fois, à la première ouverture de la
-/// galerie et en arrière-plan, parce qu'il lit un fichier par zone : deux
-/// secondes, que le joueur ne doit pas sentir.
+/// L'index se bâtit une fois, à la première ouverture de la galerie et en
+/// arrière-plan, parce qu'il lit un fichier par zone : deux secondes, que le
+/// joueur ne doit pas sentir.
 /// </summary>
 public sealed class Lieux
 {
@@ -39,7 +35,14 @@ public sealed class Lieux
     private readonly ConcurrentDictionary<uint, List<uint>> marchands = new();
 
     /// <summary>Du marchand vers sa position dans le monde.</summary>
-    private readonly ConcurrentDictionary<uint, (uint Territoire, uint Carte, float X, float Z)> positions = new();
+    private readonly ConcurrentDictionary<uint, (uint Territoire, uint Carte, Vector3 Ou)> positions = new();
+
+    /// <summary>Les fêtes d'un personnage qui n'est là que pour elles. Le reste
+    /// de l'année, sa place est vide.</summary>
+    private readonly ConcurrentDictionary<uint, HashSet<ushort>> fetes = new();
+
+    /// <summary>Vrai quand une de ces fêtes a lieu en ce moment.</summary>
+    internal Func<HashSet<ushort>, bool> EnFete { get; set; } = FeteOuverte;
 
     private volatile bool pret;
 
@@ -84,28 +87,31 @@ public sealed class Lieux
         }
     });
 
-    /// <summary>Le lieu d'une entrée de la galerie, ou rien quand le jeu ne le
-    /// sait pas. <paramref name="objet"/> est l'objet qui la déverrouille, zéro
-    /// quand elle n'en a pas.</summary>
-    public Lieu? Pour(string cle, uint id, uint objet)
-    {
-        try
-        {
-            if (cle == "cards") return Carte(id);
-            return objet != 0 ? Marchand(objet) : null;
-        }
-        catch (Exception e)
-        {
-            journal.Warning("lieu de {0} {1} illisible : {2}", cle, id, e.Message);
-            return null;
-        }
-    }
+    /// <summary>Un marchand, et le plan où il se tient. <c>DeFete</c> : il n'est
+    /// là que le temps d'une fête.</summary>
+    public sealed record Marchand(Endroit Endroit, uint Carte, bool DeFete);
 
-    /// <summary>Pose le drapeau et ouvre la carte dessus.</summary>
-    public static void Montrer(Lieu lieu)
+    /// <summary>Les marchands placés qui vendent ou échangent un objet, dans
+    /// l'ordre du jeu.</summary>
+    public IReadOnlyList<Marchand> Chez(uint objet)
     {
-        PoserDrapeau(lieu.Territoire, lieu.Carte, lieu.X, lieu.Z);
-        Ouvrir(lieu.Territoire, lieu.Carte);
+        if (objet == 0 || !pret || !marchands.TryGetValue(objet, out var vendeurs)) return [];
+        var noms = donnees.GetExcelSheet<ENpcResident>();
+        var sortie = new List<Marchand>();
+        foreach (var vendeur in vendeurs.Distinct())
+        {
+            if (!positions.TryGetValue(vendeur, out var p)) continue;
+            var deFete = fetes.TryGetValue(vendeur, out var siennes);
+            if (deFete && !EnFete(siennes!)) continue;
+            var carte = p.Carte != 0 ? p.Carte
+                : donnees.GetExcelSheet<TerritoryType>().GetRowOrDefault(p.Territoire)?.Map.RowId ?? 0;
+            if (carte == 0) continue;
+            sortie.Add(new Marchand(new Endroit(
+                $"marchand{vendeur}", Genre.Marchand, p.Territoire, p.Ou.X, p.Ou.Z,
+                Majuscule(noms.GetRowOrDefault(vendeur)?.Singular.ExtractText() ?? string.Empty),
+                [], [], Ui.Images.Marchand, Y: p.Ou.Y), carte, deFete));
+        }
+        return sortie;
     }
 
     /// <summary>Pose le drapeau, sans ouvrir la carte : il se voit aussi sur la
@@ -126,40 +132,7 @@ public sealed class Lieux
         agent->OpenMapByMapId(carte, territoire, true);
     }
 
-    // ------------------------------------------------------- les cartes
-
-    /// <summary>Les façons d'obtenir une carte qui désignent un personnage et
-    /// sa position : le duel, et l'achat chez lui.</summary>
-    private static bool ParPersonnage(uint facon) => facon is 6 or 10;
-
-    private Lieu? Carte(uint id)
-    {
-        var carte = donnees.GetExcelSheet<TripleTriadCardResident>().GetRowOrDefault(id);
-        if (carte is null || !ParPersonnage(carte.Value.AcquisitionType.RowId)) return null;
-
-        var position = donnees.GetExcelSheet<Level>().GetRowOrDefault(carte.Value.Location.RowId);
-        if (position is null || position.Value.Territory.RowId == 0) return null;
-
-        var qui = donnees.GetExcelSheet<ENpcResident>().GetRowOrDefault(carte.Value.Acquisition.RowId)
-            ?.Singular.ExtractText() ?? string.Empty;
-        return Depuis(position.Value.Territory.RowId, position.Value.Map.RowId,
-            position.Value.X, position.Value.Z, qui);
-    }
-
     // ---------------------------------------------------- les marchands
-
-    private Lieu? Marchand(uint objet)
-    {
-        if (!pret || !marchands.TryGetValue(objet, out var vendeurs)) return null;
-        foreach (var vendeur in vendeurs)
-        {
-            if (!positions.TryGetValue(vendeur, out var p)) continue;
-            var qui = donnees.GetExcelSheet<ENpcResident>().GetRowOrDefault(vendeur)
-                ?.Singular.ExtractText() ?? string.Empty;
-            return Depuis(p.Territoire, p.Carte, p.X, p.Z, qui);
-        }
-        return null;
-    }
 
     /// <summary>De l'objet vers les boutiques, puis des boutiques vers les
     /// marchands. Une boutique et le marchand qui la tient portent le même
@@ -195,52 +168,97 @@ public sealed class Lieux
         liste.Add(objet);
     }
 
-    /// <summary>La position des personnages : d'abord la table des positions,
-    /// puis les fichiers de zone pour ceux qu'elle ne connaît pas.</summary>
+    /// <summary>Les fêtes ouvertes, telles que le jeu les tient. Sans réponse,
+    /// aucune : mieux vaut taire un marchand que mener à une place vide.</summary>
+    private static unsafe bool FeteOuverte(HashSet<ushort> lesquelles)
+    {
+        try
+        {
+            var jeu = GameMain.Instance();
+            if (jeu is null) return false;
+            foreach (var f in jeu->ActiveFestivals)
+                if (f.Id != 0 && lesquelles.Contains(f.Id)) return true;
+        }
+        catch (InvalidOperationException)
+        {
+            // L'adresse a bougé avec un patch du jeu.
+        }
+        return false;
+    }
+
+    /// <summary>La position des marchands : d'abord la table des positions, puis
+    /// les fichiers de zone pour ceux qu'elle ne connaît pas. Eux seuls disent
+    /// qui n'est là que pour une fête, et qui n'est plus nulle part : la table
+    /// garde la place des marchands des vieilles fêtes.</summary>
     private void Personnages()
     {
+        var vendeurs = marchands.Values.SelectMany(v => v).ToHashSet();
         foreach (var ligne in donnees.GetExcelSheet<Level>())
         {
-            if (ligne.Type != PositionDePersonnage || ligne.Territory.RowId == 0) continue;
-            positions.TryAdd(ligne.Object.RowId, (ligne.Territory.RowId, ligne.Map.RowId, ligne.X, ligne.Z));
+            if (ligne.Type != PositionDePersonnage || ligne.Territory.RowId == 0 || !vendeurs.Contains(ligne.Object.RowId)) continue;
+            positions.TryAdd(ligne.Object.RowId, (ligne.Territory.RowId, ligne.Map.RowId, new Vector3(ligne.X, ligne.Y, ligne.Z)));
         }
 
+        var toujours = new HashSet<uint>();
+        var enFete = new List<(uint Id, (uint, uint, Vector3) Ou)>();
+        var dossiers = new Dictionary<uint, string>();
         foreach (var territoire in donnees.GetExcelSheet<TerritoryType>())
         {
             var bg = territoire.Bg.ExtractText();
             if (bg.Length == 0 || territoire.Map.RowId == 0) continue;
-            var dossier = bg[..(bg.LastIndexOf('/') + 1)];
-            LgbFile? fichier;
-            try
+            var dossier = dossiers[territoire.RowId] = "bg/" + bg[..(bg.LastIndexOf('/') + 1)];
+            foreach (var (fete, id, t) in DansLaZone(dossier + "planevent.lgb", vendeurs))
             {
-                fichier = donnees.GetFile<LgbFile>("bg/" + dossier + "planevent.lgb");
-            }
-            catch
-            {
-                continue;
-            }
-            if (fichier is null) continue;
-            foreach (var couche in fichier.Layers)
-                foreach (var o in couche.InstanceObjects)
+                var ou = (territoire.RowId, territoire.Map.RowId, t);
+                if (fete == 0)
                 {
-                    if (o.AssetType != LayerEntryType.EventNPC) continue;
-                    var id = ((LayerCommon.ENPCInstanceObject)o.Object).ParentData.ParentData.BaseId;
-                    positions.TryAdd(id,
-                        (territoire.RowId, territoire.Map.RowId, o.Transform.Translation.X, o.Transform.Translation.Z));
+                    toujours.Add(id);
+                    positions.TryAdd(id, ou);
+                    continue;
                 }
+                fetes.GetOrAdd(id, _ => []).Add(fete);
+                enFete.Add((id, ou));
+            }
         }
+
+        // Quelques marchands de ville ne sont que dans deux autres fichiers. Ils
+        // sont longs à lire : on ne les ouvre que là où il reste un doute.
+        var douteux = positions.Where(p => !toujours.Contains(p.Key) && !fetes.ContainsKey(p.Key)).ToList();
+        foreach (var zone in douteux.Select(p => p.Value.Territoire).Distinct())
+            if (dossiers.TryGetValue(zone, out var dossier))
+                foreach (var autre in new[] { "planner.lgb", "planmap.lgb" })
+                    toujours.UnionWith(DansLaZone(dossier + autre, vendeurs).Where(x => x.Fete == 0).Select(x => x.Id));
+        foreach (var (id, _) in douteux)
+            if (!toujours.Contains(id)) positions.TryRemove(id, out _);
+
+        foreach (var id in toujours) fetes.TryRemove(id, out _);
+        foreach (var (id, ou) in enFete) positions.TryAdd(id, ou);
     }
 
-    // ------------------------------------------------------- le lieu
-
-    private Lieu? Depuis(uint territoire, uint carte, float x, float z, string qui)
+    /// <summary>Les marchands d'un fichier de zone : la fête de leur couche,
+    /// zéro pour toute l'année, leur numéro et leur place.</summary>
+    private List<(ushort Fete, uint Id, Vector3 Ou)> DansLaZone(string chemin, HashSet<uint> vendeurs)
     {
-        if (carte == 0)
-            carte = donnees.GetExcelSheet<TerritoryType>().GetRowOrDefault(territoire)?.Map.RowId ?? 0;
-        if (carte == 0) return null;
-        var ou = donnees.GetExcelSheet<Map>().GetRowOrDefault(carte)?.PlaceName.ValueNullable?.Name.ExtractText()
-            ?? string.Empty;
-        return new Lieu(territoire, carte, x, z, Majuscule(qui), ou);
+        var sortie = new List<(ushort, uint, Vector3)>();
+        LgbFile? fichier;
+        try
+        {
+            fichier = donnees.GetFile<LgbFile>(chemin);
+        }
+        catch
+        {
+            return sortie;
+        }
+        foreach (var couche in fichier?.Layers ?? [])
+            foreach (var o in couche.InstanceObjects)
+            {
+                if (o.AssetType != LayerEntryType.EventNPC) continue;
+                var id = ((LayerCommon.ENPCInstanceObject)o.Object).ParentData.ParentData.BaseId;
+                if (!vendeurs.Contains(id)) continue;
+                var t = o.Transform.Translation;
+                sortie.Add((couche.FestivalID, id, new Vector3(t.X, t.Y, t.Z)));
+            }
+        return sortie;
     }
 
     private static string Majuscule(string t) =>

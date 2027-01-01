@@ -18,7 +18,7 @@ internal static class Images
     /// jeu.</summary>
     public const uint Accueil = 1, Collections = 21, Reglages = 29, Autour = 55;
     public const uint Vue = 60429, Vent = 60033, Peche = 60465, Botaniste = 60433, Mineur = 60438;
-    public const uint TripleTriade = 27661, Joueur = 60443;
+    public const uint TripleTriade = 27661, Joueur = 60443, Marchand = 60412;
     public const uint Synchro = 84, Horloge = 43, Tenue = 32, Jeton = 65, Coller = 47, Lire = 46;
 
     private static ITextureProvider? textures;
@@ -41,7 +41,7 @@ internal static class Images
     /// <summary>Les symboles de carte se dessinent plus petits que leur image :
     /// une marge vide les entoure. On les agrandit pour qu'ils pèsent autant que
     /// les autres.</summary>
-    public static bool Symbole(uint id) => id is Vue or Peche or Botaniste or Mineur;
+    public static bool Symbole(uint id) => id is Vue or Peche or Botaniste or Mineur or Marchand;
 
     /// <summary>Dessine une icône du jeu dans un carré. Faux tant que l'image
     /// n'est pas arrivée : la place reste, vide.</summary>

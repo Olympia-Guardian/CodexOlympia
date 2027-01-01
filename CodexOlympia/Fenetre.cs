@@ -181,6 +181,12 @@ public sealed partial class Fenetre : Window, IDisposable
 
         // Sans barre de titre, ImGui ne déplace plus la fenêtre : on le fait.
         // Un double clic la réduit ou la redéplie, comme une fenêtre du système.
+        // L'état se pose avant : sa croix prend la souris la première.
+        var x = min.X + 12f * E;
+        var livre = 24f * E;
+        var xTitre = x + livre + 10f * E;
+        var xEtat = xTitre + Texte.LargeurTitre("Codex Olympia", 22) + 10f * E;
+        var route = EnRoute(new Vector2(xEtat, min.Y), fin.X - 74f * E, h);
         ImGui.SetCursorScreenPos(min);
         ImGui.InvisibleButton("##deplacer", new Vector2(MathF.Max(1f, fin.X - min.X - 74f * E), h));
         if (ImGui.IsItemActive())
@@ -190,19 +196,18 @@ public sealed partial class Fenetre : Window, IDisposable
         }
         var basculer = ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left);
 
-        var x = min.X + 12f * E;
-        var livre = 24f * E;
         if (Images.Livre() is { } image)
         {
             var coin = new Vector2(x, min.Y + (h - livre) * 0.5f);
             Peinture.Image(dl, image, coin, coin + new Vector2(livre), Vector2.Zero, Vector2.One, Vector4.One);
         }
-        x += livre + 10f * E;
-        x += Texte.Titre("Codex Olympia", new Vector2(x, min.Y + (h - Texte.Hauteur(Police.Titre(22))) * 0.5f),
-            Teintes.BronzeHaut, 22) + 10f * E;
-
-        var (mot, teinte, bat) = Etat();
-        Pieces.Pastille(mot, new Vector2(x, min.Y + (h - 24f * E) * 0.5f), teinte, bat);
+        Texte.Titre("Codex Olympia", new Vector2(xTitre, min.Y + (h - Texte.Hauteur(Police.Titre(22))) * 0.5f),
+            Teintes.BronzeHaut, 22);
+        if (!route)
+        {
+            var (mot, teinte, bat) = Etat();
+            Pieces.Pastille(mot, new Vector2(xEtat, min.Y + (h - 24f * E) * 0.5f), teinte, bat);
+        }
 
         var cote = 30f * E;
         var hautBouton = min.Y + (h - cote) * 0.5f;
@@ -456,6 +461,8 @@ public sealed partial class Fenetre : Window, IDisposable
             {
                 lignes.Add(debut + pourquoi);
             }
+            if (c.AOuvrir && releve is { Empeche: null } && plugin.LueA(c.Cle) is > 0 and var quand)
+                lignes.Add(debut + Mots.LuIlYA(quand));
         }
         return string.Join("\n", lignes);
     }
@@ -469,6 +476,7 @@ public sealed partial class Fenetre : Window, IDisposable
     {
         page = Page.Collections;
         Choisir(cle);
+        galerieRecherche = string.Empty;
         if (plugin.Tables.TryGetValue(cle, out var entrees))
             galerieChoisi = entrees.FirstOrDefault(e => plugin.NumeroCatalogue(cle, e.Id) == numero)?.Id ?? 0;
         galerieViser = true;

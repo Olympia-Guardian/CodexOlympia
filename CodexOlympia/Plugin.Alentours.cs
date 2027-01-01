@@ -133,6 +133,13 @@ public sealed partial class Plugin
     public Place? PlaceSur(Zone zone) =>
         objets.LocalPlayer is { } j ? new Place(zone.Placer(j.Position.X, j.Position.Z), j.Rotation) : null;
 
+    /// <summary>À quelle distance du joueur est un endroit, ou rien quand il est
+    /// dans une autre zone.</summary>
+    public float? DistanceDe(Endroit e) =>
+        ContentId != 0 && e.Territoire == Territoire && objets.LocalPlayer is { } j
+            ? new Vector2(e.X - j.Position.X, e.Z - j.Position.Z).Length()
+            : null;
+
     private Environs? RegarderAutour()
     {
         Alentours.Assurer();

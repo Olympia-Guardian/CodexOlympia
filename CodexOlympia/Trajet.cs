@@ -82,8 +82,11 @@ public sealed class Trajet
     /// <summary>Vrai quand il accepte un trajet.</summary>
     public bool Pret { get; private set; }
 
+    /// <summary>Le trajet que le joueur est en train de faire, ou rien.</summary>
+    public Demande? EnRoute => attente ?? (arrete ? null : cours);
+
     /// <summary>Où le joueur est mené en ce moment, ou rien.</summary>
-    public Endroit? But => (attente ?? (arrete ? null : cours))?.Endroit;
+    public Endroit? But => EnRoute?.Endroit;
 
     /// <summary>Vrai tant que le joueur est mené à cet endroit.</summary>
     public bool Vers(Endroit e) => But is { } but && but.Id == e.Id && but.Territoire == e.Territoire;

@@ -43,7 +43,7 @@ public sealed partial class Fenetre
     /// fait mener. Un trajet en traverse parfois plusieurs, et le bouton qui
     /// l'arrête ne doit pas s'en aller en chemin.</summary>
     private uint ZoneDuTrajet() =>
-        plugin.Trajet.But is { } but && but.Territoire != plugin.Territoire ? but.Territoire : 0;
+        plugin.Trajet.But is { Genre: not Genre.Marchand } but && but.Territoire != plugin.Territoire ? but.Territoire : 0;
 
     private void PageAutour(Vector2 min, Vector2 max)
     {
@@ -179,7 +179,7 @@ public sealed partial class Fenetre
             plugin.Enregistrer();
         }
 
-        var genres = Enum.GetValues<Genre>();
+        var genres = Alentours.Cherchables;
         const float H = 36f, Ecart = 5f;
         var dispo = coin.X - 12f * E - (min.X + 14f * E);
         float Large(Genre x, bool nomme)
@@ -447,7 +447,7 @@ public sealed partial class Fenetre
         var e = t.Endroit;
         var ouvert = e.Id == autourChoisi;
         var dedans = large - 20f * E;
-        var note = NoteDe(t);
+        var note = NoteDe(e, t.Ciels);
         var petit = Police.Normal(13);
         // Une récolte ou une carte seule est déjà le titre de la ligne ; un coin
         // de pêche porte le nom du lieu, et son poisson se dit toujours.
@@ -501,23 +501,11 @@ public sealed partial class Fenetre
         var e = t.Endroit;
         var pose = drapeau == (e.Territoire, e.Id);
         bool clic;
-        if (plugin.Trajet.Present)
+        if (plugin.PeutMener(e))
         {
             var aller = new Vector2(MathF.Floor((taille.X - 8f * E) * 0.44f), taille.Y);
-            if (plugin.Trajet.Vers(e))
-            {
-                if (Pieces.BoutonOr($"##arret-{e.Id}", Mots.SArreter, ou, aller)) plugin.Trajet.Arreter();
-            }
-            else
-            {
-                var empeche = !plugin.PeutPartir ? Mots.YAllerOccupe : !plugin.Trajet.Pret ? Mots.YAllerPasPret : null;
-                if (Pieces.BoutonOr($"##aller-{e.Id}", Mots.YAller, ou, aller, actif: empeche is null))
-                {
-                    plugin.Trajet.Partir(e, env.Zone.Carte, TitreDe(t));
-                    drapeau = (e.Territoire, e.Id);
-                }
-                Pieces.Infobulle(empeche ?? Mots.YAllerAide);
-            }
+            if (BoutonAller(plugin, $"##ici-{e.Id}", e, env.Zone.Carte, TitreDe(t), ou, aller))
+                drapeau = (e.Territoire, e.Id);
             var decale = aller.X + 8f * E;
             clic = Pieces.BoutonFantome($"##drapeau-{e.Id}", pose ? Mots.OuvrirLaCarte : Mots.PoserLeDrapeau,
                 ou + new Vector2(decale, 0f), taille with { X = taille.X - decale });
@@ -525,7 +513,7 @@ public sealed partial class Fenetre
         else
         {
             clic = Pieces.BoutonOr($"##drapeau-{e.Id}", pose ? Mots.DrapeauPose : Mots.PoserLeDrapeau, ou, taille);
-            Texte.Replie(Mots.YAllerSans, ou + new Vector2(0f, taille.Y + 7f * E), taille.X, Teintes.Discret, Police.Normal(12));
+            if (!plugin.Trajet.Present) Texte.Replie(Mots.YAllerSans, ou + new Vector2(0f, taille.Y + 7f * E), taille.X, Teintes.Discret, Police.Normal(12));
         }
         if (!clic) return;
         if (pose) Lieux.Ouvrir(e.Territoire, env.Zone.Carte);
@@ -546,7 +534,7 @@ public sealed partial class Fenetre
         var image = t.Endroit.Genre is Genre.Recolte or Genre.Carte ? t.Reste[0].Icone : t.Endroit.Marque;
         Images.Poser(dl, image, new Vector2(ou.X, ou.Y + (haut * E - cote) * 0.5f), cote);
 
-        var temps = TempsDe(t);
+        var temps = TempsDe(t.Moment, t.Bascule);
         var bref = t.Moment == Moment.Bref;
         var loin = t.Metres is { } m ? Metres(m) : string.Empty;
         var pLoin = Police.Gras(13);
@@ -574,7 +562,7 @@ public sealed partial class Fenetre
             panneau && bref && temps.Length > 0 ? Teintes.Alerte : Teintes.Discret, pPetit);
     }
 
-    private static string TitreDe(Trouvaille t) => t.Endroit.Genre switch
+    internal static string TitreDe(Trouvaille t) => t.Endroit.Genre switch
     {
         Genre.Vue or Genre.Peche => t.Endroit.Nom.Length > 0 ? t.Endroit.Nom : t.Reste[0].Nom,
         _ => string.Join(", ", t.Reste.Select(c => c.Nom)),
@@ -597,16 +585,15 @@ public sealed partial class Fenetre
     }
 
     /// <summary>Ce qu'il faut faire une fois sur place, et quand.</summary>
-    private static string NoteDe(Trouvaille t)
+    private static string NoteDe(Endroit e, IReadOnlyList<string> temps)
     {
-        var e = t.Endroit;
         var quand = e.Heures.Count == 0
             ? string.Empty
             : Mots.HeureDEorzea(e.Heures.Select(h => Mots.Plage(Heure(h.Debut), Heure(h.Fin))));
         switch (e.Genre)
         {
             case Genre.Vue:
-                var ciels = t.Ciels.Count == 0 ? string.Empty : Mots.ParTemps(t.Ciels);
+                var ciels = temps.Count == 0 ? string.Empty : Mots.ParTemps(temps);
                 var conditions = quand.Length + ciels.Length == 0 ? Mots.ToutTemps : $"{quand} {ciels}".Trim();
                 return $"{Mots.NoteVue(e.Geste)} {conditions}";
             case Genre.Vent:
@@ -624,14 +611,14 @@ public sealed partial class Fenetre
         return $"{m / 60:00}:{m % 60:00}";
     }
 
-    private static string TempsDe(Trouvaille t)
+    private static string TempsDe(Moment moment, double bascule)
     {
-        if (t.Moment == Moment.Toujours) return string.Empty;
+        if (moment == Moment.Toujours) return string.Empty;
         // Une seconde de moins à chaque image, entre deux regards.
-        var reste = t.Bascule > 0 ? t.Bascule - Horloge() : 0;
-        return t.Moment == Moment.Bref
-            ? t.Bascule > 0 ? Mots.Encore(reste) : Mots.EnCeMoment
-            : t.Bascule > 0 ? Mots.DansTemps(reste) : string.Empty;
+        var reste = bascule > 0 ? bascule - Horloge() : 0;
+        return moment == Moment.Bref
+            ? bascule > 0 ? Mots.Encore(reste) : Mots.EnCeMoment
+            : bascule > 0 ? Mots.DansTemps(reste) : string.Empty;
     }
 
     /// <summary>L'heure du serveur, pour les pièces qui se dessinent sans
@@ -639,5 +626,5 @@ public sealed partial class Fenetre
     internal static Func<double> Horloge = () => 0;
 
     /// <summary>Une distance dite en gros : au pas de cinq mètres.</summary>
-    private static string Metres(float m) => $"{Mots.Nb((int)MathF.Round(m / 5f) * 5)} m";
+    internal static string Metres(float m) => $"{Mots.Nb((int)MathF.Round(m / 5f) * 5)} m";
 }

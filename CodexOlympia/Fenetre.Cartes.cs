@@ -139,7 +139,7 @@ public sealed partial class Fenetre
         if (ici) lignes.Add(Mots.TuEsIci);
         if (reste is not null && reste.Sum() == 0) lignes.Add(Mots.RienIci);
         else if (reste is not null)
-            foreach (var g in Enum.GetValues<Genre>())
+            foreach (var g in Alentours.Cherchables)
                 if (reste[(int)g] > 0) lignes.Add($"{Mots.NomGenre(g)} : {Mots.Nb(reste[(int)g])}");
         return string.Join("\n", lignes);
     }

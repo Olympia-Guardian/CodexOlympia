@@ -13,6 +13,10 @@ public enum Genre
     Peche,
     Recolte,
     Carte,
+
+    /// <summary>Un marchand : la fiche d'un objet y mène, la carte d'une zone ne
+    /// le montre pas.</summary>
+    Marchand,
 }
 
 /// <summary>Une entrée du catalogue, là où elle se trouve.</summary>
@@ -83,7 +87,12 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
 {
     private static readonly IReadOnlyList<Creneau> TouteHeure = [];
 
+    /// <summary>Ce qu'une carte montre, et ce qu'on peut y couper.</summary>
+    public static readonly IReadOnlyList<Genre> Cherchables =
+        [Genre.Vue, Genre.Vent, Genre.Peche, Genre.Recolte, Genre.Carte];
+
     private volatile Dictionary<uint, List<Endroit>>? index;
+    private ILookup<Prise, Endroit>? parPrise;
     private bool lance;
 
     public bool Pret => index is not null;
@@ -99,6 +108,19 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
     /// <summary>Ce qu'il y a dans une zone, ou rien.</summary>
     public IReadOnlyList<Endroit> Dans(uint territoire) =>
         index is { } i && i.TryGetValue(territoire, out var l) ? l : [];
+
+    /// <summary>Tous les endroits où se trouve une entrée du catalogue. Une zone
+    /// refaite garde ses anciennes versions : la dernière seule compte, quand
+    /// l'entrée y est encore.</summary>
+    public IReadOnlyList<Endroit> Ou(Prise prise)
+    {
+        if (index is null || parPrise is not { } l) return [];
+        var tous = l[prise].ToList();
+        var actuels = tous.Where(e => actuelles.Contains(e.Territoire)).ToList();
+        return actuels.Count > 0 ? actuels : tous;
+    }
+
+    private HashSet<uint> actuelles = [];
 
     /// <summary>Les zones où il y a quelque chose à chercher, dans l'ordre où la
     /// carte du jeu les range.</summary>
@@ -116,6 +138,9 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
         Essayer("duellistes", () => Cartes(tout));
         var parZone = tout.GroupBy(e => e.Territoire).ToDictionary(g => g.Key, g => g.ToList());
         Essayer("zones", () => Destinations = Ranger(parZone.Keys));
+        actuelles = [.. Destinations.Select(d => d.Territoire)];
+        parPrise = tout.SelectMany(e => e.Prises.Distinct().Select(p => (Prise: p, Endroit: e)))
+            .ToLookup(x => x.Prise, x => x.Endroit);
         index = parZone;
         journal.Information("alentours : {0} endroits dans {1} zones, en {2} ms",
             tout.Count, parZone.Count, (int)(DateTime.UtcNow - debut).TotalMilliseconds);

@@ -200,7 +200,7 @@ public sealed partial class Fenetre
         Texte.TitreCourt(env.Zone.Nom, new Vector2(x, y), dedans, Teintes.Encre, 20);
         y += hNom + 8f * E;
 
-        var presents = Enum.GetValues<Genre>().Where(g => env.Comptes[(int)g] > 0).ToList();
+        var presents = Alentours.Cherchables.Where(g => env.Comptes[(int)g] > 0).ToList();
         var p = Police.Gras(14);
         var hTexte = Texte.Hauteur(p);
         if (presents.Count == 0)
@@ -330,7 +330,8 @@ public sealed partial class Fenetre
     // ------------------------------------------- les collections, et à ouvrir
 
     /// <summary>Le bas de l'accueil : mes collections à gauche, ce qu'il reste à
-    /// ouvrir en jeu à droite.</summary>
+    /// ouvrir en jeu à droite. Quand tout est lu, mes collections prennent toute
+    /// la place.</summary>
     private void Bas(float large, float haut)
     {
         var dl = ImGui.GetWindowDrawList();
@@ -338,7 +339,7 @@ public sealed partial class Fenetre
         var dedans = large - 2f * MargeAccueil * E;
         var dispo = haut - 28f * E;
         var aOuvrir = AOuvrir();
-        var droite = aOuvrir.Count == 0 ? 0f : Math.Clamp(dedans * 0.323f, 220f * E, 270f * E);
+        var droite = aOuvrir.All(a => a.Lue) ? 0f : Math.Clamp(dedans * 0.323f, 220f * E, 270f * E);
         var gauche = dedans - (droite > 0f ? droite + 18f * E : 0f);
         MesCollections(dl, ou, gauche, dispo);
         if (droite > 0f) ResteAOuvrir(dl, new Vector2(ou.X + gauche + 18f * E, ou.Y), droite, dispo, aOuvrir);
@@ -395,6 +396,7 @@ public sealed partial class Fenetre
         if (g.Clic)
         {
             page = Page.Collections;
+            galerieRecherche = string.Empty;
             Choisir(r.Membres[0].Cle);
         }
     }

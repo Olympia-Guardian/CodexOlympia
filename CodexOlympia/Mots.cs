@@ -169,6 +169,8 @@ public static partial class Mots
     // ------------------------------------------------------------- la galerie
 
     public static string GalerieRechercher => D("Rechercher…", "Search…");
+    public static string DansLesAutres => D("Dans les autres collections", "In the other collections");
+    public static string Effacer => D("Effacer", "Clear");
     public static string GalerieAucune => D(
         "Aucune entrée ne correspond à ces filtres.",
         "No entry matches these filters.");
@@ -233,10 +235,6 @@ public static partial class Mots
     public static string GalerieEssayer => D("Clic : essayer", "Click to try on");
     public static string GalerieClicDroit => D("Clic droit : essayer", "Right-click to try on");
     public static string GalerieVoirCarte => D("Voir sur la carte", "Show on the map");
-    public static string GalerieChez(string qui, string ou) =>
-        qui.Length > 0 && ou.Length > 0 ? D($"{qui}, {ou}", $"{qui}, {ou}")
-        : qui.Length > 0 ? qui
-        : ou;
     public static string GalerieEntamee(int fait, int total) =>
         D(fait == 1 ? $"1 pièce sur {total}" : $"{fait} pièces sur {total}", $"{fait} of {total} pieces");
 

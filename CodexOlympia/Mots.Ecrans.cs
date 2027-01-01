@@ -150,6 +150,8 @@ public static partial class Mots
 
     public static string YAller => D("Y aller", "Go there");
     public static string SArreter => D("S'arrêter", "Stop");
+    public static string EnRoute => D("En route", "On the way");
+    public static string EnRouteVers(string ou) => D($"En route : {ou}", $"On the way: {ou}");
     public static string YAllerAide => D(
         $"{Trajet.Guide} t'y emmène, téléportation comprise.",
         $"{Trajet.Guide} takes you there, teleports included.");
