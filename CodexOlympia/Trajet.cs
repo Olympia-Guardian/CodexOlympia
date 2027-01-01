@@ -23,7 +23,8 @@ public enum Arrivee
 /// Ce plugin ne déplace personne : il demande le trajet au plugin
 /// MappingTheRealm, quand le joueur l'a installé, et seulement sur son clic.
 /// C'est lui qui choisit le chemin, la monture et la téléportation, d'après ses
-/// propres réglages. Sans lui, le geste n'existe pas.
+/// propres réglages. Sans lui, le geste n'existe pas, et la page dit qu'il le
+/// faut.
 ///
 /// Tout se demande depuis la boucle du jeu : l'autre plugin lit la position du
 /// joueur et le drapeau au moment où on l'appelle.

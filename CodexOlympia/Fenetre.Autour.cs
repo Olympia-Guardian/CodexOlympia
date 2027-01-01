@@ -457,6 +457,7 @@ public sealed partial class Fenetre
         {
             bas += 2f * E + objets.Count * 30f * E + (objets.Count > 0 ? 5f * E : 0f);
             bas += Texte.HauteurRepliee(note, dedans, petit) + 9f * E + 36f * E + 10f * E;
+            if (!plugin.Trajet.Present) bas += 7f * E + Texte.HauteurRepliee(Mots.YAllerSans, dedans, Police.Normal(12));
         }
         var fin = new Vector2(ou.X + large, bas);
 
@@ -524,6 +525,7 @@ public sealed partial class Fenetre
         else
         {
             clic = Pieces.BoutonOr($"##drapeau-{e.Id}", pose ? Mots.DrapeauPose : Mots.PoserLeDrapeau, ou, taille);
+            Texte.Replie(Mots.YAllerSans, ou + new Vector2(0f, taille.Y + 7f * E), taille.X, Teintes.Discret, Police.Normal(12));
         }
         if (!clic) return;
         if (pose) Lieux.Ouvrir(e.Territoire, env.Zone.Carte);

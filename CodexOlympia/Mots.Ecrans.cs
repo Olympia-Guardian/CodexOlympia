@@ -153,6 +153,9 @@ public static partial class Mots
     public static string YAllerAide => D(
         $"{Trajet.Guide} t'y emmène, téléportation comprise.",
         $"{Trajet.Guide} takes you there, teleports included.");
+    public static string YAllerSans => D(
+        $"Pour t'y rendre d'un clic, il faut le plugin {Trajet.Guide}.",
+        $"To get there in one click, you need the {Trajet.Guide} plugin.");
     public static string YAllerPasPret => D(
         $"{Trajet.Guide} n'est pas encore prêt.",
         $"{Trajet.Guide} is not ready yet.");
