@@ -76,7 +76,7 @@ public sealed partial class Fenetre : Window, IDisposable
     public void Dispose() { }
 
     // Chaque ouverture repart de là où est le joueur (PLG-R92).
-    public override void OnOpen() => autourAilleurs = 0;
+    public override void OnOpen() => autourAilleurs = ZoneDuTrajet();
 
     // Réduite, la fenêtre descend à la hauteur de sa barre : la taille minimale
     // du thème la retiendrait sinon à 320 de haut.

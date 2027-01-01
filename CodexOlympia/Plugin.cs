@@ -411,6 +411,7 @@ public sealed partial class Plugin : IDalamudPlugin
         Visage = new Visage(http, textures, journal, SurLeFilDuJeu);
         Lieux = new Lieux(donnees, journal);
         Alentours = new Alentours(donnees, journal);
+        Trajet = new Trajet(pi, journal, DireLeTrajet);
         polices = new Ui.Polices(pi.UiBuilder, journal, etat.ClientLanguage == Dalamud.Game.ClientLanguage.Japanese);
         // Le rapport du front bozjien vit là où FFXIVClientStructs ne décrit
         // rien : ses deux places se cherchent une fois, par leurs signatures
@@ -458,6 +459,7 @@ public sealed partial class Plugin : IDalamudPlugin
     {
         cycle.UnregisterListener(SurFenetreOuverte);
         cadre.Update -= Tour;
+        Trajet.Arreter();
         etat.Login -= SurConnexion;
         etat.Logout -= SurDeconnexion;
         etat.TerritoryChanged -= SurZone;

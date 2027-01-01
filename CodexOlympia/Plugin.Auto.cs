@@ -124,6 +124,7 @@ public sealed partial class Plugin
         GuetterCeQuiArrive(maintenant);
         DireLesPieces(maintenant);
         TenirLaLigne(maintenant);
+        Trajet.Suivre(maintenant);
 
         if (!Reglages.SyncAuto) return;
         if (ContentId == 0 || Jeton.Length == 0 || Catalogue?.Pret != true) return;

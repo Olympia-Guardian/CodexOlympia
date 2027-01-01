@@ -23,7 +23,8 @@ public readonly record struct Prise(string Cle, uint Id);
 /// <c>Nom</c> est son lieu-dit, ou la personne qui s'y tient ; <c>Marque</c>
 /// son symbole sur la carte ; <c>Geste</c> l'émote qu'une vue demande.
 /// <c>Autrement</c> : le harpon plutôt que la ligne, l'échange plutôt que le
-/// duel.
+/// duel. <c>Y</c> est sa hauteur, quand le jeu la donne, et <c>Coin</c> le
+/// numéro d'un lieu de pêche à la ligne : de quoi s'y faire mener (PLG-R94).
 /// </summary>
 public sealed record Endroit(
     string Id,
@@ -36,7 +37,9 @@ public sealed record Endroit(
     IReadOnlyList<Creneau> Heures,
     uint Marque,
     string Geste = "",
-    bool Autrement = false);
+    bool Autrement = false,
+    float? Y = null,
+    uint Coin = 0);
 
 /// <summary>Une zone où il y a quelque chose à chercher, telle qu'elle se
 /// choisit dans une liste. <c>Extension</c> : zéro pour le jeu de base, un par
@@ -171,7 +174,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
             ou.Add(new Endroit(
                 $"vue{r.RowId}", Genre.Vue, position.Territory.RowId, position.X, position.Z, nom,
                 [new Prise("exploration", r.RowId - Photo.PremiereVue + 1)], heures, Ui.Images.Vue,
-                r.Emote.ValueNullable?.Name.ExtractText() ?? string.Empty));
+                r.Emote.ValueNullable?.Name.ExtractText() ?? string.Empty, Y: position.Y));
         }
     }
 
@@ -210,7 +213,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
                     ou.Add(new Endroit(
                         $"vent{ligne}", Genre.Vent, t.RowId, o.Transform.Translation.X, o.Transform.Translation.Z,
                         string.Empty, [new Prise("exploration", ligne - Photo.PremierCourant + Photo.IdCourants)],
-                        TouteHeure, Ui.Images.Vent));
+                        TouteHeure, Ui.Images.Vent, Y: o.Transform.Translation.Y));
                 }
         }
     }
@@ -236,7 +239,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
             var (x, z) = Zone.DuPlan(r.X, r.Z, plan.SizeFactor / 100f, plan.OffsetX, plan.OffsetY);
             ou.Add(new Endroit(
                 $"peche{r.RowId}", Genre.Peche, t.RowId, x, z, Lieudit(r.PlaceName.ValueNullable),
-                prises, TouteHeure, Ui.Images.Peche));
+                prises, TouteHeure, Ui.Images.Peche, Coin: r.RowId));
         }
     }
 
@@ -348,7 +351,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
                 $"carte{groupe.Key.Facon}-{groupe.Key.Qui}-{groupe.Key.Ou}", Genre.Carte,
                 p.Territory.RowId, p.X, p.Z, Majuscule(qui),
                 [.. groupe.Select(c => new Prise("cards", c.RowId))], TouteHeure, Ui.Images.TripleTriade,
-                Autrement: groupe.Key.Facon == Echange));
+                Autrement: groupe.Key.Facon == Echange, Y: p.Y));
         }
     }
 

@@ -149,6 +149,28 @@ public sealed partial class Plugin
         Prevenir(titre, texte, premiere.Icone, NotificationType.Success, 8, Mots.Voir, voir);
     }
 
+    // ------------------------------------------------------------ y aller
+
+    /// <summary>Le trajet vers un endroit, confié à un autre plugin.</summary>
+    public Trajet Trajet { get; }
+
+    /// <summary>Vrai quand partir a un sens : un personnage en jeu, ni en combat
+    /// ni en mission.</summary>
+    public bool PeutPartir => ContentId != 0 && !Occupe;
+
+    /// <summary>Un trajet qui finit bien se voit tout seul ; celui qui s'arrête
+    /// avant se dit, avec la carte à portée de clic.</summary>
+    private void DireLeTrajet(Trajet.Demande d, Arrivee fin)
+    {
+        if (fin == Arrivee.Arrive) return;
+        var rate = fin == Arrivee.Impossible;
+        Prevenir(
+            rate ? Mots.TrajetImpossible(d.Nom) : Mots.TrajetAuPlusPres(d.Nom),
+            rate ? Mots.TrajetImpossibleDetail : Mots.TrajetAuPlusPresDetail,
+            d.Endroit.Marque, rate ? NotificationType.Warning : NotificationType.Info, 8,
+            Mots.OuvrirLaCarte, () => Lieux.Ouvrir(d.Endroit.Territoire, d.Carte));
+    }
+
     /// <summary>Ouvre la fenêtre sur la fiche d'une entrée du catalogue.</summary>
     private void OuvrirEntree(string cle, uint numero)
     {

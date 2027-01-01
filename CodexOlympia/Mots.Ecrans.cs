@@ -146,6 +146,27 @@ public static partial class Mots
 
     public static string PoserLeDrapeau => D("Poser le drapeau", "Place the flag");
     public static string DrapeauPose => D("Drapeau posé, ouvrir la carte", "Flag placed, open the map");
+    public static string OuvrirLaCarte => D("Ouvrir la carte", "Open the map");
+
+    public static string YAller => D("Y aller", "Go there");
+    public static string SArreter => D("S'arrêter", "Stop");
+    public static string YAllerAide => D(
+        $"{Trajet.Guide} t'y emmène, téléportation comprise.",
+        $"{Trajet.Guide} takes you there, teleports included.");
+    public static string YAllerPasPret => D(
+        $"{Trajet.Guide} n'est pas encore prêt.",
+        $"{Trajet.Guide} is not ready yet.");
+    public static string YAllerOccupe => D(
+        "Pas en combat, ni en mission.",
+        "Not in combat, nor in a duty.");
+    public static string TrajetImpossible(string ou) => D($"Trajet impossible : {ou}", $"No route: {ou}");
+    public static string TrajetImpossibleDetail => D(
+        $"{Trajet.Guide} n'a pas pu t'y emmener. Le drapeau est sur la carte.",
+        $"{Trajet.Guide} could not take you there. The flag is on the map.");
+    public static string TrajetAuPlusPres(string ou) => D($"Au plus près : {ou}", $"As close as it gets: {ou}");
+    public static string TrajetAuPlusPresDetail => D(
+        "Le chemin s'arrête là, la fin est à toi. Le drapeau est sur la carte.",
+        "The path ends here, the rest is yours. The flag is on the map.");
 
     // -------------------------------------------------------- les collections
 

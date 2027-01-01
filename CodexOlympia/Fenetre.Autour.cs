@@ -36,8 +36,14 @@ public sealed partial class Fenetre
     public void AllerAutour()
     {
         page = Page.Autour;
-        autourAilleurs = 0;
+        autourAilleurs = ZoneDuTrajet();
     }
+
+    /// <summary>La zone à regarder d'office : celle du joueur, ou celle où il se
+    /// fait mener. Un trajet en traverse parfois plusieurs, et le bouton qui
+    /// l'arrête ne doit pas s'en aller en chemin.</summary>
+    private uint ZoneDuTrajet() =>
+        plugin.Trajet.But is { } but && but.Territoire != plugin.Territoire ? but.Territoire : 0;
 
     private void PageAutour(Vector2 min, Vector2 max)
     {
@@ -49,7 +55,9 @@ public sealed partial class Fenetre
         if (autourIci != plugin.Territoire)
         {
             autourIci = plugin.Territoire;
-            autourAilleurs = 0;
+            autourAilleurs = ZoneDuTrajet();
+            // En chemin la liste se retrie : elle revient à l'endroit visé.
+            if (plugin.Trajet.But is not null) autourViser = true;
         }
         var regard = autourAilleurs == 0 ? plugin.Environs() : plugin.EnvironsDe(autourAilleurs);
         if (regard is not { } env)
@@ -464,7 +472,10 @@ public sealed partial class Fenetre
         if (autourViser)
         {
             autourViser = false;
-            ImGui.SetScrollFromPosY(ou.Y - ImGui.GetWindowPos().Y, 0.25f);
+            // Au quart de la liste, ou plus haut s'il le faut pour que ses
+            // boutons tiennent à l'écran.
+            var place = 1f - (fin.Y - ou.Y + 8f * E) / MathF.Max(1f, ImGui.GetWindowHeight());
+            ImGui.SetScrollFromPosY(ou.Y - ImGui.GetWindowPos().Y, Math.Clamp(place, 0f, 0.25f));
         }
         var x = ou.X + 10f * E;
         var y = ou.Y + (H + 2f) * E;
@@ -478,14 +489,45 @@ public sealed partial class Fenetre
         }
         if (objets.Count > 0) y += 5f * E;
         y += Texte.Replie(note, new Vector2(x, y), dedans, Teintes.Encre2, petit) + 9f * E;
-        var pose = drapeau == (e.Territoire, e.Id);
-        if (Pieces.BoutonOr($"##drapeau-{e.Id}", pose ? Mots.DrapeauPose : Mots.PoserLeDrapeau,
-                new Vector2(x, y), new Vector2(dedans, 36f * E)))
-        {
-            if (pose) Lieux.Ouvrir(e.Territoire, env.Zone.Carte);
-            else PoserDrapeau(env, e);
-        }
+        Gestes(env, t, new Vector2(x, y), new Vector2(dedans, 36f * E));
         return fin.Y;
+    }
+
+    /// <summary>Ce qu'on fait d'un endroit : poser le drapeau, et s'y faire
+    /// mener quand le plugin qui sait le faire est là (PLG-R94).</summary>
+    private void Gestes(Environs env, Trouvaille t, Vector2 ou, Vector2 taille)
+    {
+        var e = t.Endroit;
+        var pose = drapeau == (e.Territoire, e.Id);
+        bool clic;
+        if (plugin.Trajet.Present)
+        {
+            var aller = new Vector2(MathF.Floor((taille.X - 8f * E) * 0.44f), taille.Y);
+            if (plugin.Trajet.Vers(e))
+            {
+                if (Pieces.BoutonOr($"##arret-{e.Id}", Mots.SArreter, ou, aller)) plugin.Trajet.Arreter();
+            }
+            else
+            {
+                var empeche = !plugin.PeutPartir ? Mots.YAllerOccupe : !plugin.Trajet.Pret ? Mots.YAllerPasPret : null;
+                if (Pieces.BoutonOr($"##aller-{e.Id}", Mots.YAller, ou, aller, actif: empeche is null))
+                {
+                    plugin.Trajet.Partir(e, env.Zone.Carte, TitreDe(t));
+                    drapeau = (e.Territoire, e.Id);
+                }
+                Pieces.Infobulle(empeche ?? Mots.YAllerAide);
+            }
+            var decale = aller.X + 8f * E;
+            clic = Pieces.BoutonFantome($"##drapeau-{e.Id}", pose ? Mots.OuvrirLaCarte : Mots.PoserLeDrapeau,
+                ou + new Vector2(decale, 0f), taille with { X = taille.X - decale });
+        }
+        else
+        {
+            clic = Pieces.BoutonOr($"##drapeau-{e.Id}", pose ? Mots.DrapeauPose : Mots.PoserLeDrapeau, ou, taille);
+        }
+        if (!clic) return;
+        if (pose) Lieux.Ouvrir(e.Territoire, env.Zone.Carte);
+        else PoserDrapeau(env, e);
     }
 
     private void PoserDrapeau(Environs env, Endroit e)
