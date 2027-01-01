@@ -92,17 +92,16 @@ public sealed partial class Fenetre
 
         var ecart = 14f * E;
         var l = (large - ecart * 2f) / 3f;
-        var h = MathF.Max(236f, HauteurDesEtapes(l) / E) * E;
+        var h = HauteurDesEtapes(l);
         var haut = max.Y - 40f * E - h;
-        if (Etape(dl, 1, Images.Jeton, Mots.Etape1, Mots.Etape1Aide, Mots.Etape1Geste, new Vector2(x, haut), l, h))
+        if (Etape(dl, 1, Images.Jeton, Mots.Etape1, Mots.Etape1Geste, new Vector2(x, haut), l, h))
         {
             Dalamud.Utility.Util.OpenLink(PageDeCompte);
             departSite = true;
         }
-        if (Etape(dl, 2, Images.Coller, Mots.Etape2, departErreur.Length > 0 ? departErreur : Mots.Etape2Aide, Mots.Etape2Geste,
-                new Vector2(x + l + ecart, haut), l, h, departErreur.Length > 0))
+        if (Etape(dl, 2, Images.Coller, Mots.Etape2, Mots.Etape2Geste, new Vector2(x + l + ecart, haut), l, h, departErreur))
             Coller();
-        if (Etape(dl, 3, Images.Lire, Mots.Etape3, Mots.Etape3Aide, Mots.Etape3Geste,
+        if (Etape(dl, 3, Images.Lire, Mots.Etape3, Mots.Etape3Geste,
                 new Vector2(x + 2f * (l + ecart), haut), l, h))
         {
             plugin.RegarderAJour();
@@ -126,19 +125,18 @@ public sealed partial class Fenetre
         departColle = true;
     }
 
-    private static float HauteurDesEtapes(float large)
+    /// <summary>Un titre et un bouton suffisent ; les cartes ne grandissent que
+    /// pour dire un refus.</summary>
+    private float HauteurDesEtapes(float large)
     {
-        var dedans = large - 40f * E;
-        var p = Police.Normal(14);
-        var texte = new[] { Mots.Etape1Aide, Mots.Etape2Aide, Mots.Etape3Aide, Mots.PasUnJeton }
-            .Max(t => Texte.HauteurRepliee(t, dedans, p));
-        return (20f + 52f + 12f + 9f + 12f + 42f + 20f) * E + Texte.Hauteur(Police.Titre(24)) + texte;
+        var refus = departErreur.Length == 0 ? 0f : 9f * E + Texte.HauteurRepliee(departErreur, large - 40f * E, Police.Normal(14));
+        return (20f + 52f + 12f + 16f + 42f + 20f) * E + Texte.Hauteur(Police.Titre(24)) + refus;
     }
 
     /// <summary>Une étape : celle du moment a son bouton plein, celles qui sont
     /// faites leur coche. On peut toutes les refaire.</summary>
-    private bool Etape(ImDrawListPtr dl, int n, uint icone, string titre, string texte, string geste,
-        Vector2 ou, float large, float haut, bool erreur = false)
+    private bool Etape(ImDrawListPtr dl, int n, uint icone, string titre, string geste,
+        Vector2 ou, float large, float haut, string refus = "")
     {
         var fin = ou + new Vector2(large, haut);
         var courante = n == EtapeDuDepart;
@@ -152,7 +150,7 @@ public sealed partial class Fenetre
         y += 64f * E;
         Texte.TitreCourt(titre, new Vector2(x, y), dedans, Teintes.Encre, 24);
         y += Texte.Hauteur(Police.Titre(24)) + 9f * E;
-        Texte.Replie(texte, new Vector2(x, y), dedans, erreur ? Teintes.Alerte : Teintes.Encre2, Police.Normal(14));
+        if (refus.Length > 0) Texte.Replie(refus, new Vector2(x, y), dedans, Teintes.Alerte, Police.Normal(14));
         var bouton = new Vector2(x, fin.Y - 62f * E);
         var taille = new Vector2(dedans, 42f * E);
         // Lire sans jeton ne servirait qu'à moitié : l'étape attend la

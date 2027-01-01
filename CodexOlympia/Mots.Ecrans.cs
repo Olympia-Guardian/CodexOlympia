@@ -216,26 +216,13 @@ public static partial class Mots
     // ------------------------------------------------- la première ouverture
 
     public static string RelieNom(string nom) => D($"Relie {nom}", $"Link {nom}");
-    public static string UneSeuleFois => D(
-        "Une seule fois par personnage. Ensuite, un clic coche tout.",
-        "Only once per character. After that, one click ticks everything.");
+    public static string UneSeuleFois => D("Une seule fois par personnage.", "Only once per character.");
     public static string Etape1 => D("Crée ton jeton", "Create your token");
-    public static string Etape1Aide => D(
-        "Le site s'ouvre sur la bonne page. Choisis ce personnage, puis copie le jeton.",
-        "The website opens on the right page. Pick this character, then copy the token.");
     public static string Etape1Geste => D("Ouvrir le site", "Open the website");
     public static string Etape2 => D("Colle-le", "Paste it");
-    public static string Etape2Aide => D(
-        "Un clic suffit. Il ne sert qu'à déposer tes déblocages, rien d'autre.",
-        "One click is enough. It only drops off your unlocks, nothing else.");
     public static string Etape2Geste => D("Coller mon jeton", "Paste my token");
-    public static string PasUnJeton => D(
-        "Ce n'est pas un jeton Codex Olympia. Copie-le sur le site, puis reviens ici.",
-        "This is not a Codex Olympia token. Copy it on the website, then come back here.");
+    public static string PasUnJeton => D("Ce n'est pas un jeton. Copie-le sur le site.", "This is not a token. Copy it on the website.");
     public static string Etape3 => D("Regarde ton jeu", "Look at your game");
-    public static string Etape3Aide => D(
-        "Le plugin lit tes collections et te les montre avant d'envoyer quoi que ce soit.",
-        "The plugin reads your collections and shows them to you before sending anything.");
     public static string Etape3Geste => D("Lire mes collections", "Read my collections");
     public static string PlusTardLien => D("Plus tard, je regarde d'abord", "Later, let me look first");
     public static string GarderMonJeton => D("Garder mon jeton", "Keep my token");
