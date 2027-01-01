@@ -59,6 +59,18 @@ public sealed class Reglages : IPluginConfiguration
 
     public bool AutourMaintenant { get; set; }
 
+    /// <summary>Le temps qu'on a dit avoir pour une tournée, en minutes, et ce
+    /// qu'on y cherche (PLG-R96) : par extension, par métier ou par succès.
+    /// L'extension vaut moins un tant que le joueur n'en a pas choisi.</summary>
+    public int TourneeDuree { get; set; } = 120;
+    public int TourneeAngle { get; set; }
+    public int TourneeExtension { get; set; } = -1;
+    public string TourneeMetier { get; set; } = "fish";
+
+    /// <summary>Une liste de courses pour tout fabriquer soi-même, ou pour
+    /// acheter les composants (PLG-R98).</summary>
+    public bool CoursesToutFabriquer { get; set; } = true;
+
     /// <summary>Les filtres de la galerie (PLG-R67), gardés d'une session à
     /// l'autre, ici et jamais dans le compte.</summary>
     public FiltresGalerie Filtres { get; set; } = new();
@@ -80,6 +92,7 @@ public sealed class Reglages : IPluginConfiguration
     {
         Filtres ??= new FiltresGalerie();
         AutourSans ??= [];
+        TourneeMetier ??= "fish";
         Garde.Normaliser(Filtres);
         if (Version >= 2) return false;
         if (CacherBoutique) Filtres.Exclure.Add("boutique");

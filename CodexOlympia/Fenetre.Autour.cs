@@ -78,7 +78,7 @@ public sealed partial class Fenetre
         {
             autourPour = env.Zone.Territoire;
             autourChoisi = string.Empty;
-            planLibre = false;
+            planAutour.Recadrer();
             if (Visibles(env).FirstOrDefault() is { } premiere) autourChoisi = premiere.Endroit.Id;
         }
 
@@ -221,16 +221,10 @@ public sealed partial class Fenetre
 
     // ------------------------------------------------------------- la carte
 
-    /// <summary>Le côté du plan entier à l'écran, et le point du plan au milieu
-    /// de la vue. Libres dès que le joueur agrandit ou déplace.</summary>
-    private float planCote;
-    private Vector2 planCentre;
-    private bool planLibre;
-    private bool planTire;
+    private readonly Planche planAutour = new();
 
     private void Plan(ImDrawListPtr dl, Vector2 min, Vector2 max, Environs env, List<Trouvaille> visibles)
     {
-        var vue = max - min;
         Peinture.Plein(dl, min, max, Teintes.Puits);
 
         // La place du joueur, relue à chaque image : la liste peut attendre, pas
@@ -242,23 +236,16 @@ public sealed partial class Fenetre
         var tailleRetour = new Vector2(Texte.Mesurer(Mots.RevenirIci, Police.Demi(13)).X + 48f * E, 34f * E);
         var retour = place is null ? Pieces.Zone("##revenir", coinRetour, tailleRetour) : default;
 
-        ImGui.SetCursorScreenPos(min);
-        ImGui.InvisibleButton("##plan", vue);
-        var dessus = ImGui.IsItemHovered();
-        var tenu = ImGui.IsItemActive();
-        var relache = ImGui.IsItemDeactivated();
-        var souris = ImGui.GetIO().MousePos;
-        Cadrer(env, place?.Ou, vue);
-        if (dessus) Manier(min, vue, souris);
-        if (tenu && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4f * E))
+        // Tant que le joueur n'y a pas touché, la carte se cadre sur lui et sur
+        // tout ce qu'il y a à prendre.
+        var main = planAutour.Tenir("##plan", min, max, () =>
         {
-            planLibre = true;
-            planTire = true;
-            planCentre -= ImGui.GetIO().MouseDelta / planCote;
-        }
-        Borner(vue);
+            var points = env.Trouvailles.Select(t => env.Zone.Placer(t.Endroit.X, t.Endroit.Z));
+            return place is { } ou ? points.Append(ou.Ou) : points;
+        });
+        var souris = ImGui.GetIO().MousePos;
 
-        Vector2 Sur(Vector2 part) => min + vue * 0.5f + (part - planCentre) * planCote;
+        Vector2 Sur(Vector2 part) => planAutour.Sur(part);
 
         dl.PushClipRect(min, max, true);
         if (Images.DuJeu(env.Zone.Plan) is { } plan)
@@ -268,7 +255,7 @@ public sealed partial class Fenetre
         // Le plus proche du curseur prend le survol : deux repères se
         // chevauchent souvent.
         Trouvaille? vise = null;
-        if (dessus)
+        if (main.Dessus)
         {
             var portee = 17f * E;
             foreach (var t in visibles)
@@ -299,15 +286,11 @@ public sealed partial class Fenetre
         if (vise is not null)
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            if (!tenu) Pieces.Bulle($"{TitreDe(vise)}\n{SousTitreDe(vise)}");
+            if (!main.Tenue) Pieces.Bulle($"{TitreDe(vise)}\n{SousTitreDe(vise)}");
         }
-        if (!relache) return;
-        if (!planTire && vise is not null)
-        {
-            autourChoisi = vise.Endroit.Id;
-            autourViser = true;
-        }
-        planTire = false;
+        if (!main.Clic || vise is null) return;
+        autourChoisi = vise.Endroit.Id;
+        autourViser = true;
     }
 
     private static void BoutonRetour(ImDrawListPtr dl, Vector2 min, Vector2 max, bool dessus)
@@ -319,59 +302,6 @@ public sealed partial class Fenetre
         Images.Poser(dl, Images.Joueur, new Vector2(min.X + 8f * E, milieu - 12f * E), 24f * E);
         var p = Police.Demi(13);
         Texte.A(Mots.RevenirIci, new Vector2(min.X + 36f * E, milieu - Texte.Hauteur(p) * 0.5f), Teintes.Encre, p);
-    }
-
-    /// <summary>Tant que le joueur n'y a pas touché, la carte se cadre sur lui
-    /// et sur tout ce qu'il y a à prendre.</summary>
-    private void Cadrer(Environs env, Vector2? moi, Vector2 vue)
-    {
-        if (planLibre && planCote > 0f) return;
-        if (moi is null && env.Trouvailles.Count == 0)
-        {
-            planCote = MathF.Max(vue.X, vue.Y);
-            planCentre = new Vector2(0.5f);
-            return;
-        }
-        var bas = moi ?? Vector2.One;
-        var haut = moi ?? Vector2.Zero;
-        foreach (var t in env.Trouvailles)
-        {
-            var p = env.Zone.Placer(t.Endroit.X, t.Endroit.Z);
-            bas = Vector2.Min(bas, p);
-            haut = Vector2.Max(haut, p);
-        }
-        var marge = new Vector2(80f * E);
-        var etendue = Vector2.Max(haut - bas, new Vector2(0.05f));
-        var place = (vue - marge) / etendue;
-        var plancher = MathF.Max(vue.X, vue.Y);
-        planCote = Math.Clamp(MathF.Min(place.X, place.Y), plancher, plancher * 2.2f);
-        planCentre = (bas + haut) * 0.5f;
-    }
-
-    private void Manier(Vector2 min, Vector2 vue, Vector2 souris)
-    {
-        if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
-        {
-            planLibre = false;
-            return;
-        }
-        var molette = ImGui.GetIO().MouseWheel;
-        if (molette == 0f) return;
-        planLibre = true;
-        var plancher = MathF.Max(vue.X, vue.Y);
-        var neuf = Math.Clamp(planCote * MathF.Pow(1.18f, molette), plancher, plancher * 6f);
-        // Le point sous le curseur ne bouge pas.
-        var ecart = souris - min - vue * 0.5f;
-        planCentre += ecart / planCote - ecart / neuf;
-        planCote = neuf;
-    }
-
-    /// <summary>Le bord du plan ne rentre jamais dans la vue.</summary>
-    private void Borner(Vector2 vue)
-    {
-        planCote = MathF.Max(planCote, MathF.Max(vue.X, vue.Y));
-        var demi = vue * 0.5f / planCote;
-        planCentre = Vector2.Clamp(planCentre, demi, Vector2.One - demi);
     }
 
     /// <summary>Un repère sur la carte : son symbole, et combien de choses quand

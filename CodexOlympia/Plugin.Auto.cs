@@ -69,6 +69,7 @@ public sealed partial class Plugin
     {
         prochaineLecture = 0;
         arrivees.Clear();
+        Compteurs.Oublier();
         OublierLecture();
         Photo.RetenirMarques(Catalogue, dernierPerso);
         // Le rapport du front bozjien aussi : ce que ce personnage laisse se
@@ -125,6 +126,8 @@ public sealed partial class Plugin
         DireLesPieces(maintenant);
         TenirLaLigne(maintenant);
         Trajet.Suivre(maintenant);
+        SuivreLaTournee(maintenant);
+        Compteurs.Suivre(maintenant);
 
         if (!Reglages.SyncAuto) return;
         if (ContentId == 0 || Jeton.Length == 0 || Catalogue?.Pret != true) return;

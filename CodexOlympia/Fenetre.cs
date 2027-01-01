@@ -21,6 +21,7 @@ public sealed partial class Fenetre : Window, IDisposable
     {
         Accueil,
         Autour,
+        Tournee,
         Collections,
         Reglages,
     }
@@ -155,6 +156,9 @@ public sealed partial class Fenetre : Window, IDisposable
                     case Page.Autour:
                         PageAutour(ou, max);
                         break;
+                    case Page.Tournee:
+                        PageTournee(ou, max);
+                        break;
                     case Page.Collections:
                         PageCollections(ou, max);
                         break;
@@ -251,6 +255,7 @@ public sealed partial class Fenetre : Window, IDisposable
         var y = min.Y + 10f * E;
         y = Porte(dl, Page.Accueil, Images.Accueil, Mots.PageAccueil, min.X, y);
         y = Porte(dl, Page.Autour, Images.Autour, Mots.PageAutour, min.X, y);
+        y = Porte(dl, Page.Tournee, Images.Tournee, Mots.PageTournee, min.X, y);
         y = Porte(dl, Page.Collections, Images.Collections, Mots.PageCollections, min.X, y);
         Porte(dl, Page.Reglages, Images.Reglages, Mots.PageReglages, min.X, y);
     }

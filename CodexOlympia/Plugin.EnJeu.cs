@@ -45,7 +45,8 @@ public sealed partial class Plugin
     {
         if (maintenant < prochaineLigne) return;
         prochaineLigne = maintenant + 1;
-        var montrer = Reglages.LigneInfos && ContentId != 0 && Jeton.Length > 0;
+        var t = EnTournee is { Finie: false } enRoute ? enRoute : null;
+        var montrer = Reglages.LigneInfos && ContentId != 0 && (Jeton.Length > 0 || t is not null);
         if (!montrer)
         {
             if (ligne is { Shown: true }) ligne.Shown = false;
@@ -67,7 +68,8 @@ public sealed partial class Plugin
         }
         const ushort Vert = 45, Ambre = 540, Gris = 0;
         var neuf = Releves.Count == 0 || LectureEnCours ? 0 : Nouveautes().Sum(n => n.Ids.Count);
-        var dit = LectureEnCours ? (Mots.BarreLecture, Gris)
+        var dit = t is not null ? (Mots.BarreTournee(t.Rang + 1, t.Arrets.Count), Ambre)
+            : LectureEnCours ? (Mots.BarreLecture, Gris)
             : neuf > 0 ? (Mots.BarreNeuf(neuf), Ambre)
             : Releves.Count > 0 ? (Mots.BarreAJour, Vert)
             : ("Codex", Gris);
@@ -335,5 +337,6 @@ public sealed partial class Plugin
 
     /// <summary>Vrai quand le petit panneau a sa place à l'écran : personnage en
     /// jeu, et rien qui réclame son attention.</summary>
-    public bool PanneauVisible => Reglages.PetitPanneau && ContentId != 0 && !fenetre.IsOpen && !Occupe;
+    public bool PanneauVisible =>
+        (Reglages.PetitPanneau || EnTournee is { Finie: false, PanneauFerme: false }) && ContentId != 0 && !fenetre.IsOpen && !Occupe;
 }

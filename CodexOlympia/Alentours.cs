@@ -29,6 +29,7 @@ public readonly record struct Prise(string Cle, uint Id);
 /// <c>Autrement</c> : le harpon plutôt que la ligne, l'échange plutôt que le
 /// duel. <c>Y</c> est sa hauteur, quand le jeu la donne, et <c>Coin</c> le
 /// numéro d'un lieu de pêche à la ligne : de quoi s'y faire mener (PLG-R94).
+/// <c>Niveau</c> : celui du point de récolte ou du lieu de pêche, zéro sinon.
 /// </summary>
 public sealed record Endroit(
     string Id,
@@ -43,7 +44,8 @@ public sealed record Endroit(
     string Geste = "",
     bool Autrement = false,
     float? Y = null,
-    uint Coin = 0);
+    uint Coin = 0,
+    int Niveau = 0);
 
 /// <summary>Une zone où il y a quelque chose à chercher, telle qu'elle se
 /// choisit dans une liste. <c>Extension</c> : zéro pour le jeu de base, un par
@@ -264,7 +266,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
             var (x, z) = Zone.DuPlan(r.X, r.Z, plan.SizeFactor / 100f, plan.OffsetX, plan.OffsetY);
             ou.Add(new Endroit(
                 $"peche{r.RowId}", Genre.Peche, t.RowId, x, z, Lieudit(r.PlaceName.ValueNullable),
-                prises, TouteHeure, Ui.Images.Peche, Coin: r.RowId));
+                prises, TouteHeure, Ui.Images.Peche, Coin: r.RowId, Niveau: r.GatheringLevel));
         }
     }
 
@@ -283,7 +285,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
             var (x, z) = Zone.DuPlan(r.X, r.Y, plan.SizeFactor / 100f, plan.OffsetX, plan.OffsetY);
             ou.Add(new Endroit(
                 $"harpon{r.RowId}", Genre.Peche, t.RowId, x, z, Lieudit(r.PlaceName.ValueNullable),
-                prises, TouteHeure, Ui.Images.Peche, Autrement: true));
+                prises, TouteHeure, Ui.Images.Peche, Autrement: true, Niveau: b.GatheringLevel));
         }
     }
 
@@ -321,7 +323,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
             if (prises.Count == 0) continue;
             ou.Add(new Endroit(
                 $"recolte{b.RowId}", Genre.Recolte, p.TerritoryType.RowId, place.X, place.Y,
-                Lieudit(p.PlaceName.ValueNullable), prises, Heures(p, moments), marque));
+                Lieudit(p.PlaceName.ValueNullable), prises, Heures(p, moments), marque, Niveau: b.GatheringLevel));
         }
     }
 
@@ -403,6 +405,23 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
             territoire, p.RowId, nom, ImageDe(t),
             id.Length == 0 ? null : Existe($"ui/map/{id}/{id.Replace("/", string.Empty)}", "_m.tex"),
             p.SizeFactor / 100f, p.OffsetX, p.OffsetY, t.WeatherRate.RowId);
+    }
+
+    private readonly Dictionary<uint, IReadOnlyList<System.Numerics.Vector2>> etherites = new();
+
+    /// <summary>Les éthérites d'une zone, sur son plan de zéro à un : c'est de là
+    /// qu'on part en y arrivant.</summary>
+    public IReadOnlyList<System.Numerics.Vector2> Etherites(uint territoire)
+    {
+        const byte Etherite = 3;
+        if (etherites.TryGetValue(territoire, out var deja)) return deja;
+        var sortie = new List<System.Numerics.Vector2>();
+        if (donnees.GetExcelSheet<TerritoryType>().GetRowOrDefault(territoire)?.Map.ValueNullable is { MapMarkerRange: > 0 } plan
+            && donnees.GetSubrowExcelSheet<MapMarker>().TryGetRow(plan.MapMarkerRange, out var marques))
+            foreach (var m in marques)
+                if (m.DataType == Etherite)
+                    sortie.Add(new System.Numerics.Vector2(m.X / Zone.Cote, m.Y / Zone.Cote));
+        return etherites[territoire] = sortie;
     }
 
     private string? ImageDe(TerritoryType t) =>

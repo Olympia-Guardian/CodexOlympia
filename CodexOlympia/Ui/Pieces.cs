@@ -77,15 +77,18 @@ internal static class Pieces
     }
 
     /// <summary>Le bouton secondaire : un contour de bronze.</summary>
-    public static bool BoutonFantome(string id, string texte, Vector2 ou, Vector2 taille, int px = 14, bool actif = true)
+    /// <remarks><paramref name="efface"/> : un geste qu'on ne met pas en
+    /// avant, à côté d'un autre.</remarks>
+    public static bool BoutonFantome(string id, string texte, Vector2 ou, Vector2 taille, int px = 14, bool actif = true,
+        bool efface = false)
     {
         var g = Zone(id, ou, taille, actif);
         var dl = ImGui.GetWindowDrawList();
         var fin = ou + taille;
         var chaud = Mouvement.Survol(id + "#survol", g.Dessus && actif);
         if (chaud > 0f) Peinture.Plein(dl, ou, fin, Teintes.Alpha(Teintes.Bronze, chaud * 0.28f), Teintes.RondTuile * E);
-        Peinture.Contour(dl, ou, fin, actif ? Teintes.Bronze : Teintes.Filet, Teintes.RondTuile * E);
-        Texte.Milieu(texte, ou, fin, actif ? Teintes.Encre : Teintes.Discret, Police.Demi(px));
+        Peinture.Contour(dl, ou, fin, actif && !efface ? Teintes.Bronze : Teintes.Filet, Teintes.RondTuile * E);
+        Texte.Milieu(texte, ou, fin, !actif ? Teintes.Discret : efface ? Teintes.Encre2 : Teintes.Encre, Police.Demi(px));
         return actif && g.Clic;
     }
 
@@ -184,13 +187,14 @@ internal static class Pieces
     /// <summary>Un choix parmi quelques mots, côte à côte dans une même gélule.
     /// Rend le rang choisi à l'instant, ou moins un.</summary>
     public static int Segment(string id, Vector2 ou, IReadOnlyList<string> noms, int choisi,
-        float haut, float marge, float rond, int px = 13)
+        float haut, float marge, float rond, int px = 13, Vector4? bord = null)
     {
         var dl = ImGui.GetWindowDrawList();
         var h = haut * E;
         var x = ou.X;
         var rendu = -1;
         var fin = ou + new Vector2(LargeurSegment(noms, marge, px), h);
+        if (bord is not null) Peinture.Plein(dl, ou, fin, Teintes.Puits, rond * E);
         for (var i = 0; i < noms.Count; i++)
         {
             var oui = i == choisi;
@@ -207,7 +211,7 @@ internal static class Pieces
             if (g.Clic && !oui) rendu = i;
             x += l;
         }
-        Peinture.Contour(dl, ou, fin, Teintes.Filet, rond * E);
+        Peinture.Contour(dl, ou, fin, bord ?? Teintes.Filet, rond * E);
         return rendu;
     }
 

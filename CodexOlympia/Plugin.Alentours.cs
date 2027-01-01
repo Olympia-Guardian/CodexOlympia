@@ -124,6 +124,7 @@ public sealed partial class Plugin
     {
         environsA = ailleursA = double.MinValue;
         comptesParZone = null;
+        manquesA = double.MinValue;
     }
 
     /// <summary>

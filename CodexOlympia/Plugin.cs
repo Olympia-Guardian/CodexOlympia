@@ -412,6 +412,8 @@ public sealed partial class Plugin : IDalamudPlugin
         Lieux = new Lieux(donnees, journal);
         Alentours = new Alentours(donnees, journal);
         Trajet = new Trajet(pi, journal, DireLeTrajet);
+        Atelier = new Atelier(donnees, Lieux, journal);
+        Compteurs = new Compteurs(donnees, journal);
         polices = new Ui.Polices(pi.UiBuilder, journal, etat.ClientLanguage == Dalamud.Game.ClientLanguage.Japanese);
         // Le rapport du front bozjien vit là où FFXIVClientStructs ne décrit
         // rien : ses deux places se cherchent une fois, par leurs signatures

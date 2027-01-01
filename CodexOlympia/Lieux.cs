@@ -34,6 +34,10 @@ public sealed class Lieux
     /// <summary>De l'objet vers les marchands qui le vendent ou l'échangent.</summary>
     private readonly ConcurrentDictionary<uint, List<uint>> marchands = new();
 
+    /// <summary>De l'objet vers ceux qui le vendent contre des gils, et les
+    /// quêtes que chacun demande d'avoir faites.</summary>
+    private readonly ConcurrentDictionary<uint, Dictionary<uint, uint[]>> contreGils = new();
+
     /// <summary>Du marchand vers sa position dans le monde.</summary>
     private readonly ConcurrentDictionary<uint, (uint Territoire, uint Carte, Vector3 Ou)> positions = new();
 
@@ -99,20 +103,36 @@ public sealed class Lieux
         var noms = donnees.GetExcelSheet<ENpcResident>();
         var sortie = new List<Marchand>();
         foreach (var vendeur in vendeurs.Distinct())
-        {
-            if (!positions.TryGetValue(vendeur, out var p)) continue;
-            var deFete = fetes.TryGetValue(vendeur, out var siennes);
-            if (deFete && !EnFete(siennes!)) continue;
-            var carte = p.Carte != 0 ? p.Carte
-                : donnees.GetExcelSheet<TerritoryType>().GetRowOrDefault(p.Territoire)?.Map.RowId ?? 0;
-            if (carte == 0) continue;
-            sortie.Add(new Marchand(new Endroit(
-                $"marchand{vendeur}", Genre.Marchand, p.Territoire, p.Ou.X, p.Ou.Z,
-                Majuscule(noms.GetRowOrDefault(vendeur)?.Singular.ExtractText() ?? string.Empty),
-                [], [], Ui.Images.Marchand, Y: p.Ou.Y), carte, deFete));
-        }
+            if (Situer(vendeur, noms) is { } m) sortie.Add(m);
         return sortie;
     }
+
+    /// <summary>Un marchand par son numéro, ou rien quand il n'est pas là.</summary>
+    public Marchand? Situer(uint vendeur) => pret ? Situer(vendeur, donnees.GetExcelSheet<ENpcResident>()) : null;
+
+    private Marchand? Situer(uint vendeur, Lumina.Excel.ExcelSheet<ENpcResident> noms)
+    {
+        if (!positions.TryGetValue(vendeur, out var p)) return null;
+        var deFete = fetes.TryGetValue(vendeur, out var siennes);
+        if (deFete && !EnFete(siennes!)) return null;
+        var carte = p.Carte != 0 ? p.Carte
+            : donnees.GetExcelSheet<TerritoryType>().GetRowOrDefault(p.Territoire)?.Map.RowId ?? 0;
+        if (carte == 0) return null;
+        return new Marchand(new Endroit(
+            $"marchand{vendeur}", Genre.Marchand, p.Territoire, p.Ou.X, p.Ou.Z,
+            Majuscule(noms.GetRowOrDefault(vendeur)?.Singular.ExtractText() ?? string.Empty),
+            [], [], Ui.Images.Marchand, Y: p.Ou.Y), carte, deFete);
+    }
+
+    /// <summary>Qui vend un objet contre des gils, toute l'année et dans une zone
+    /// où l'on va à pied, avec les quêtes que chacun demande (PLG-R98).</summary>
+    public IReadOnlyDictionary<uint, uint[]> ContreGils(uint objet) =>
+        pret && contreGils.TryGetValue(objet, out var vendeurs) ? vendeurs : SansVendeur;
+
+    private static readonly Dictionary<uint, uint[]> SansVendeur = [];
+
+    /// <summary>La zone d'un marchand, zéro quand il n'a pas de place.</summary>
+    public uint ZoneDe(uint vendeur) => positions.TryGetValue(vendeur, out var p) ? p.Territoire : 0;
 
     /// <summary>Pose le drapeau, sans ouvrir la carte : il se voit aussi sur la
     /// petite carte du jeu. Le jeu n'en tient qu'un, et le précédent s'en va
@@ -141,9 +161,23 @@ public sealed class Lieux
     {
         var parBoutique = new Dictionary<uint, List<uint>>();
 
+        var gils = new Dictionary<uint, List<(uint Objet, uint[] Quetes)>>();
+        var etals = donnees.GetExcelSheet<GilShop>();
         foreach (var boutique in donnees.GetSubrowExcelSheet<GilShopItem>())
+        {
+            var etal = etals.GetRowOrDefault(boutique.RowId);
             foreach (var article in boutique)
+            {
                 Ajouter(parBoutique, boutique.RowId, article.Item.RowId);
+                // Un article réservé à un succès, ou à une fête, n'est pas à
+                // vendre pour tout le monde.
+                if (article.Item.RowId == 0 || article.AchievementRequired.RowId != 0 || etal is { FestivalId: not 0 }) continue;
+                var quetes = article.QuestRequired.Select(q => q.RowId).Append(etal?.Quest.RowId ?? 0)
+                    .Where(q => q != 0).Distinct().ToArray();
+                if (!gils.TryGetValue(boutique.RowId, out var liste)) gils[boutique.RowId] = liste = [];
+                liste.Add((article.Item.RowId, quetes));
+            }
+        }
 
         foreach (var boutique in donnees.GetExcelSheet<SpecialShop>())
             foreach (var article in boutique.Item)
@@ -154,6 +188,14 @@ public sealed class Lieux
         {
             foreach (var donnee in personnage.ENpcData)
             {
+                if (gils.TryGetValue(donnee.RowId, out var etal))
+                    foreach (var (objet, quetes) in etal)
+                    {
+                        var vendeurs = contreGils.GetOrAdd(objet, _ => []);
+                        // Chez le même, l'étal le moins exigeant.
+                        if (!vendeurs.TryGetValue(personnage.RowId, out var deja) || quetes.Length < deja.Length)
+                            vendeurs[personnage.RowId] = quetes;
+                    }
                 if (!parBoutique.TryGetValue(donnee.RowId, out var objets)) continue;
                 foreach (var objet in objets)
                     marchands.GetOrAdd(objet, _ => []).Add(personnage.RowId);
@@ -233,6 +275,20 @@ public sealed class Lieux
 
         foreach (var id in toujours) fetes.TryRemove(id, out _);
         foreach (var (id, ou) in enFete) positions.TryAdd(id, ou);
+
+        // Pour les courses, seuls restent ceux qu'on trouve toute l'année.
+        foreach (var chez in contreGils.Values)
+            foreach (var id in chez.Keys.Where(id => fetes.ContainsKey(id) || !AccessibleAPied(ZoneDe(id))).ToList())
+                chez.Remove(id);
+    }
+
+    /// <summary>Une ville, une zone ouverte ou le Gold Saucer : on y va quand on
+    /// veut. Ailleurs, un quartier, une opération, une île à part.</summary>
+    public bool AccessibleAPied(uint territoire)
+    {
+        const uint Ville = 0, MondeOuvert = 1, GoldSaucer = 23;
+        return territoire != 0 && donnees.GetExcelSheet<TerritoryType>().GetRowOrDefault(territoire)?.TerritoryIntendedUse.RowId
+            is Ville or MondeOuvert or GoldSaucer;
     }
 
     /// <summary>Les marchands d'un fichier de zone : la fête de leur couche,

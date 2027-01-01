@@ -134,6 +134,12 @@ public static class Photo
     /// </summary>
     public const uint PremiereRecetteSansMarque = 30_000;
 
+    /// <summary>Vrai quand le jeu tient une marque pour cette entrée d'un carnet :
+    /// sans elle, elle ne se cocherait jamais.</summary>
+    public static bool SeMarque(string cle, uint id) =>
+        Tables.CarnetDArtisanat(cle) ? id < PremiereRecetteSansMarque
+        : !Tables.CarnetDeRecolte(cle) || id < LignesRecoltees;
+
     /// <summary>La façon de lire des collections que Dalamud sait demander
     /// (PLG-R55). Elles se lisaient par la ligne de l'objet qui les débloque,
     /// et le client répondait « débloqué » pour toutes (PLG-R64).</summary>

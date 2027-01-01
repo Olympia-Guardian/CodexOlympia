@@ -1,5 +1,3 @@
-using Lumina.Excel.Sheets;
-
 namespace CodexOlympia;
 
 /// <summary>Un endroit où une entrée s'obtient, vu d'où se tient le joueur.
@@ -94,12 +92,7 @@ public sealed partial class Plugin
 
     /// <summary>Une zone où l'on n'entre pas en marchant : un quartier, une
     /// opération, une île à part. On la propose après les autres.</summary>
-    private bool AEntreeReservee(uint territoire)
-    {
-        const uint Ville = 0, MondeOuvert = 1, GoldSaucer = 23;
-        return donnees.GetExcelSheet<TerritoryType>().GetRowOrDefault(territoire)?.TerritoryIntendedUse.RowId
-            is not (Ville or MondeOuvert or GoldSaucer);
-    }
+    private bool AEntreeReservee(uint territoire) => !Lieux.AccessibleAPied(territoire);
 
     /// <summary>Vrai quand on peut se faire mener à un endroit (PLG-R94) : il
     /// faut l'autre plugin, et une zone où l'on va à pied. Dans une opération ou
