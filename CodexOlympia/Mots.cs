@@ -149,15 +149,18 @@ public static partial class Mots
         D("la lecture du jeu a échoué : " + quoi, "reading the game failed: " + quoi);
 
     public static string AideCommande =>
-        D("Ouvre la fenetre de synchronisation Codex Olympia.", "Opens the Codex Olympia sync window.");
+        D("Ouvre la fenêtre de Codex Olympia.", "Opens the Codex Olympia window.");
 
     public static string SoutienAide => D(
         "Le plugin et l'application sont gratuits, et le resteront.",
         "The plugin and the app are free, and will stay that way.");
 
-    public static string AvisPiece(string piece, string tenue) => D(
-        $"« {piece} » fait partie de la tenue « {tenue} ». Dépose-la dans ta coiffeuse pour qu'elle compte.",
-        $"\"{piece}\" belongs to the \"{tenue}\" outfit. Put it in your glamour dresser so it counts.");
+    public static string NPiecesDeTenue(int n) => D($"{Nb(n)} pièces de tenue", $"{Nb(n)} outfit pieces");
+    public static string TenueAvance(string tenue, int n, int total) =>
+        D($"{tenue} : {n}/{total}", $"{tenue}: {n}/{total}");
+    public static string ADeposer(int n) => n == 1
+        ? D("Dépose-la dans ta coiffeuse pour qu'elle compte.", "Put it in your glamour dresser so it counts.")
+        : D("Dépose-les dans ta coiffeuse pour qu'elles comptent.", "Put them in your glamour dresser so they count.");
 
     public static string EtAutres(int n) => D(n == 1 ? "et 1 autre" : $"et {Nb(n)} autres", $"and {Nb(n)} more");
 

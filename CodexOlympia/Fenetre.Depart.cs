@@ -66,7 +66,7 @@ public sealed partial class Fenetre
     {
         var dl = ImGui.GetWindowDrawList();
         var rond = (Teintes.RondFenetre - 1f) * E;
-        FondDeZone(dl, min, max, new Vector2(0.5f, 0.5f), rond, ImDrawFlags.RoundCornersBottom);
+        FondDeZone(dl, plugin.Ici, min, max, new Vector2(0.5f, 0.5f), rond, ImDrawFlags.RoundCornersBottom);
         Peinture.VoileHaut(dl, min, max - new Vector2(0f, rond), Teintes.Voile, (0f, 0.9f), (0.48f, 0.35f), (1f, 0.8f));
 
         var x = min.X + 40f * E;

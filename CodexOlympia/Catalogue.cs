@@ -359,7 +359,7 @@ public sealed class Catalogue
             {
                 texte = await http.GetStringAsync($"{racine}/collections.json");
                 cat.LireDeclaration(texte);
-                await File.WriteAllTextAsync(fichier, texte);
+                await Garder(fichier, texte);
             }
             catch
             {
@@ -503,12 +503,33 @@ public sealed class Catalogue
             using (JsonDocument.Parse(texte))
             {
             }
-            await File.WriteAllTextAsync(fichier, texte);
+            await Garder(fichier, texte);
             return texte;
         }
         catch
         {
-            return File.Exists(fichier) ? await File.ReadAllTextAsync(fichier) : null;
+            try
+            {
+                return File.Exists(fichier) ? await File.ReadAllTextAsync(fichier) : null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Garde un fichier redemandé à chaque chargement. Un second jeu
+    /// ouvert peut le tenir au même instant : ce qui vient d'être lu vaut quand
+    /// même, et il se gardera la fois suivante (PLG-R80).</summary>
+    private static async Task Garder(string fichier, string texte)
+    {
+        try
+        {
+            await File.WriteAllTextAsync(fichier, texte);
+        }
+        catch (IOException)
+        {
         }
     }
 

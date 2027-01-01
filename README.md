@@ -6,7 +6,7 @@ collections, tenues et armoire comprises, et l'envoie à
 
 Rien ne part sans ton geste, et rien n'est jamais décoché à ta place : les
 écarts sont rapportés dans l'application, et c'est toi qui tranches. Il prévient
-aussi dans le journal quand une pièce de tenue arrive dans tes sacs.
+aussi d'une notification quand une pièce de tenue arrive dans tes sacs.
 
 Ce plugin est **exclusif à Codex Olympia** : il ne parle qu'au serveur du site
 et ne lit que son catalogue, les adresses sont figées dans le code. **Sans

@@ -38,9 +38,14 @@ public sealed record Endroit(
     string Geste = "",
     bool Autrement = false);
 
+/// <summary>Une zone où il y a quelque chose à chercher, telle qu'elle se
+/// choisit dans une liste. <c>Extension</c> : zéro pour le jeu de base, un par
+/// extension ensuite.</summary>
+public sealed record Destination(uint Territoire, string Nom, int Extension);
+
 /// <summary>
-/// La zone où se trouve le joueur : son nom, son image d'arrivée, son plan, et
-/// de quoi passer d'une position du monde à un point du plan.
+/// Une zone : son nom, son image d'arrivée, son plan, et de quoi passer d'une
+/// position du monde à un point du plan.
 /// </summary>
 public sealed record Zone(
     uint Territoire, uint Carte, string Nom, string? Image, string? Plan,
@@ -92,6 +97,10 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
     public IReadOnlyList<Endroit> Dans(uint territoire) =>
         index is { } i && i.TryGetValue(territoire, out var l) ? l : [];
 
+    /// <summary>Les zones où il y a quelque chose à chercher, dans l'ordre où la
+    /// carte du jeu les range.</summary>
+    public IReadOnlyList<Destination> Destinations { get; private set; } = [];
+
     internal void Batir()
     {
         var debut = DateTime.UtcNow;
@@ -102,9 +111,35 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
         Essayer("bancs de harpon", () => Harpons(tout));
         Essayer("points de récolte", () => Recoltes(tout));
         Essayer("duellistes", () => Cartes(tout));
-        index = tout.GroupBy(e => e.Territoire).ToDictionary(g => g.Key, g => g.ToList());
+        var parZone = tout.GroupBy(e => e.Territoire).ToDictionary(g => g.Key, g => g.ToList());
+        Essayer("zones", () => Destinations = Ranger(parZone.Keys));
+        index = parZone;
         journal.Information("alentours : {0} endroits dans {1} zones, en {2} ms",
-            tout.Count, index.Count, (int)(DateTime.UtcNow - debut).TotalMilliseconds);
+            tout.Count, parZone.Count, (int)(DateTime.UtcNow - debut).TotalMilliseconds);
+    }
+
+    private List<Destination> Ranger(IEnumerable<uint> territoires)
+    {
+        const uint Residence = 13;
+        var lignes = donnees.GetExcelSheet<TerritoryType>();
+        var zones = new List<(TerritoryType Ligne, string Nom, Map Plan)>();
+        foreach (var id in territoires)
+            if (lignes.GetRowOrDefault(id) is { } t && t.Map.ValueNullable is { SizeFactor: > 0 } plan
+                && t.PlaceName.ValueNullable?.Name.ExtractText() is { Length: > 0 } nom)
+                zones.Add((t, nom, plan));
+        // Un quartier résidentiel n'a pas d'extension à lui : il suit sa région.
+        var parRegion = zones.GroupBy(z => z.Ligne.PlaceNameRegion.RowId)
+            .ToDictionary(g => g.Key, g => g.Max(z => z.Ligne.ExVersion.RowId));
+        return [.. zones
+            // Une zone refaite garde ses anciennes versions : on va dans la
+            // dernière.
+            .GroupBy(z => z.Nom).Select(g => g.MaxBy(z => z.Ligne.RowId))
+            // Ce que la carte du jeu ne range pas vient à la fin.
+            .OrderBy(z => z.Plan.PriorityUI == 0)
+            .ThenBy(z => z.Plan.PriorityCategoryUI).ThenBy(z => z.Plan.PriorityUI).ThenBy(z => z.Ligne.RowId)
+            .Select(z => new Destination(z.Ligne.RowId, z.Nom, (int)(z.Ligne.TerritoryIntendedUse.RowId == Residence
+                ? parRegion[z.Ligne.PlaceNameRegion.RowId]
+                : z.Ligne.ExVersion.RowId)))];
     }
 
     private void Essayer(string quoi, System.Action faire)
@@ -319,16 +354,14 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
 
     // ------------------------------------------------------------- la zone
 
-    private Zone? derniere;
-    private (uint Territoire, uint Carte) dernierePour;
+    private readonly Dictionary<(uint Territoire, uint Carte), Zone?> zones = new();
 
-    /// <summary>La zone du joueur, ou rien quand le jeu n'en donne pas de
-    /// plan.</summary>
+    /// <summary>Une zone et son plan, ou rien quand le jeu n'en donne pas. Une
+    /// carte à zéro : le plan principal de la zone.</summary>
     public Zone? ZoneDe(uint territoire, uint carte)
     {
-        if (dernierePour == (territoire, carte)) return derniere;
-        dernierePour = (territoire, carte);
-        return derniere = Lire(territoire, carte);
+        if (zones.TryGetValue((territoire, carte), out var deja)) return deja;
+        return zones[(territoire, carte)] = Lire(territoire, carte);
     }
 
     private Zone? Lire(uint territoire, uint carte)

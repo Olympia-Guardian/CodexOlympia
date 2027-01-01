@@ -7,7 +7,8 @@ namespace CodexOlympia;
 
 /// <summary>
 /// Autour de moi (PLG-R84) : la carte de la zone avec ce qui manque dessus, et
-/// la liste à côté, ce qui ne va pas durer d'abord, puis le plus près.
+/// la liste à côté, ce qui ne va pas durer d'abord, puis le plus près. Celle où
+/// l'on est, ou une autre choisie dans la liste des cartes (PLG-R92).
 /// </summary>
 public sealed partial class Fenetre
 {
@@ -21,9 +22,22 @@ public sealed partial class Fenetre
     private bool autourViser;
 
     /// <summary>L'endroit sous le drapeau posé d'ici.</summary>
-    private string drapeau = string.Empty;
+    private (uint Territoire, string Id) drapeau;
 
-    public void AllerAutour() => page = Page.Autour;
+    /// <summary>La zone regardée quand ce n'est pas celle du joueur ; zéro, c'est
+    /// la sienne.</summary>
+    private uint autourAilleurs;
+
+    /// <summary>La zone du joueur à l'image d'avant : dès qu'il en change, la
+    /// page le suit.</summary>
+    private uint autourIci;
+
+    /// <summary>Ouvre la page sur la zone où se trouve le joueur.</summary>
+    public void AllerAutour()
+    {
+        page = Page.Autour;
+        autourAilleurs = 0;
+    }
 
     private void PageAutour(Vector2 min, Vector2 max)
     {
@@ -32,17 +46,30 @@ public sealed partial class Fenetre
             Attente(min, max, Mots.PasDePerso);
             return;
         }
-        if (plugin.Environs() is not { } env)
+        if (autourIci != plugin.Territoire)
+        {
+            autourIci = plugin.Territoire;
+            autourAilleurs = 0;
+        }
+        var regard = autourAilleurs == 0 ? plugin.Environs() : plugin.EnvironsDe(autourAilleurs);
+        if (regard is not { } env)
         {
             var prete = plugin.Catalogue?.Pret == true && plugin.Alentours.Pret;
             Attente(min, max, prete ? Mots.AutourSansZone : Mots.AutourPasPret, !prete);
+            if (!prete) return;
+            // Une auberge, un logement : rien à voir ici, mais ailleurs si.
+            var l = Pieces.LargeurBouton(Mots.ChoisirUneCarte, 18f, 14);
+            if (Pieces.BoutonFantome("##choisir-carte", Mots.ChoisirUneCarte,
+                    new Vector2((min.X + max.X - l) * 0.5f, (min.Y + max.Y) * 0.5f + 24f * E), new Vector2(l, 36f * E)))
+                OuvrirLesCartes();
+            DialogDesCartes(max - min);
+            if (cartesOuvertes) Voiler(min - new Vector2(LRail * E, 0f), max);
             return;
         }
         if (autourPour != env.Zone.Territoire)
         {
             autourPour = env.Zone.Territoire;
             autourChoisi = string.Empty;
-            drapeau = string.Empty;
             planLibre = false;
             if (Visibles(env).FirstOrDefault() is { } premiere) autourChoisi = premiere.Endroit.Id;
         }
@@ -50,6 +77,7 @@ public sealed partial class Fenetre
         var dl = ImGui.GetWindowDrawList();
         var finBandeau = new Vector2(max.X, min.Y + 78f * E);
         BandeauDeZone(dl, min, finBandeau, env);
+        DialogDesCartes(max - min);
         var finChoix = new Vector2(max.X, finBandeau.Y + 54f * E);
         Choix(dl, new Vector2(min.X, finBandeau.Y), finChoix, env);
 
@@ -59,8 +87,9 @@ public sealed partial class Fenetre
         var hautCorps = finChoix.Y;
         Plan(dl, new Vector2(min.X, hautCorps), new Vector2(min.X + lCarte, max.Y), env, visibles);
         ImGui.SetCursorScreenPos(new Vector2(min.X + lCarte, hautCorps));
-        using var liste = ImRaii.Child("##autour-liste", new Vector2(large - lCarte, max.Y - hautCorps));
-        if (liste) Liste(env, visibles, large - lCarte, max.Y - hautCorps);
+        using (var liste = ImRaii.Child($"##autour-liste-{env.Zone.Territoire}", new Vector2(large - lCarte, max.Y - hautCorps)))
+            if (liste) Liste(env, visibles, large - lCarte, max.Y - hautCorps);
+        if (cartesOuvertes) Voiler(min - new Vector2(LRail * E, 0f), max);
     }
 
     /// <summary>Ce qui reste une fois les genres coupés et, au besoin, ce qui ne
@@ -80,12 +109,12 @@ public sealed partial class Fenetre
 
     private void BandeauDeZone(ImDrawListPtr dl, Vector2 min, Vector2 max, Environs env)
     {
-        FondDeZone(dl, min, max, new Vector2(0.5f, 0.46f));
+        FondDeZone(dl, env.Zone, min, max, new Vector2(0.5f, 0.46f));
         Peinture.VoileLarge(dl, min, max, (0f, 0.9f), (0.55f, 0.45f), (1f, 0.8f));
         var milieu = (min.Y + max.Y) * 0.5f;
 
-        // À droite d'abord : l'heure et le temps, puis le nom prend la place
-        // qui reste.
+        // À droite d'abord : l'heure et le temps. Le nom et le bouton des
+        // cartes prennent la place qui reste, le compte ce qu'ils laissent.
         var minutes = (int)Eorzea.Minutes(plugin.Maintenant) % Creneau.Journee;
         var bout = max.X - 18f * E;
         var heure = $"{minutes / 60:00}:{minutes % 60:00}";
@@ -100,10 +129,18 @@ public sealed partial class Fenetre
         }
 
         var x = min.X + 18f * E;
-        var lNom = MathF.Min(Texte.LargeurTitre(env.Zone.Nom, 36), bout - x);
-        Texte.TitreCourt(env.Zone.Nom, new Vector2(x, milieu - Texte.Hauteur(Police.Titre(36)) * 0.5f), bout - x,
+        var lBouton = Pieces.LargeurBouton(Mots.ChangerDeCarte, 12f, 13);
+        var place = bout - x - lBouton - 14f * E;
+        var lNom = MathF.Min(Texte.LargeurTitre(env.Zone.Nom, 36), place);
+        Texte.TitreCourt(env.Zone.Nom, new Vector2(x, milieu - Texte.Hauteur(Police.Titre(36)) * 0.5f), place,
             Teintes.Encre, 36);
         x += lNom + 14f * E;
+        var hBouton = 30f * E;
+        var coin = new Vector2(x, milieu - hBouton * 0.5f);
+        Peinture.Plein(dl, coin, coin + new Vector2(lBouton, hBouton), Teintes.Alpha(Teintes.Voile, 0.6f), Teintes.RondTuile * E);
+        if (Pieces.BoutonFantome("##changer-de-carte", Mots.ChangerDeCarte, coin, new Vector2(lBouton, hBouton), 13))
+            OuvrirLesCartes();
+        x += lBouton + 14f * E;
         if (bout - x > 60f * E)
             Texte.Court(env.Total > 0 ? Mots.Choses(env.Total) : MotDeZoneVide(env),
                 new Vector2(x, milieu - Texte.Hauteur(Police.Demi(15)) * 0.5f), bout - x, Teintes.Encre, Police.Demi(15));
@@ -135,12 +172,12 @@ public sealed partial class Fenetre
         }
 
         var genres = Enum.GetValues<Genre>();
-        const float H = 36f, Ecart = 7f;
+        const float H = 36f, Ecart = 5f;
         var dispo = coin.X - 12f * E - (min.X + 14f * E);
         float Large(Genre x, bool nomme)
         {
             var n = Texte.Mesurer(Mots.Nb(env.Comptes[(int)x]), Police.Gras(13)).X;
-            return (7f + 24f + 8f + 12f) * E + n + (nomme ? Texte.Mesurer(Mots.NomGenre(x), p).X + 8f * E : 0f);
+            return (7f + 24f + 6f + 11f) * E + n + (nomme ? Texte.Mesurer(Mots.NomGenre(x), p).X + 7f * E : 0f);
         }
         // Trop étroit : l'icône et le nombre suffisent, le nom vient au survol.
         var nommes = genres.Sum(x => Large(x, true) + Ecart * E) <= dispo;
@@ -158,10 +195,10 @@ public sealed partial class Fenetre
                 : Teintes.Alpha(Teintes.Onglet, chaud * 0.5f), rond);
             Peinture.Contour(dl, a, fin, oui ? Teintes.Bronze : Teintes.Filet, rond);
             Images.Poser(dl, SymboleDe(genre), new Vector2(a.X + 7f * E, milieu - 12f * E), 24f * E, oui ? 1f : 0.45f);
-            var x = a.X + 39f * E;
+            var x = a.X + 37f * E;
             if (nommes)
                 x += Texte.Ligne(Mots.NomGenre(genre), new Vector2(x, milieu - hTexte * 0.5f),
-                    oui ? Teintes.SurOnglet : Teintes.Discret, p) + 8f * E;
+                    oui ? Teintes.SurOnglet : Teintes.Discret, p) + 7f * E;
             Texte.A(Mots.Nb(env.Comptes[(int)genre]), new Vector2(x, milieu - hTexte * 0.5f),
                 oui ? Teintes.BronzeHaut : Teintes.Discret, Police.Gras(13));
             if (geste.Clic)
@@ -188,13 +225,22 @@ public sealed partial class Fenetre
         var vue = max - min;
         Peinture.Plein(dl, min, max, Teintes.Puits);
 
+        // La place du joueur, relue à chaque image : la liste peut attendre, pas
+        // la flèche.
+        Place? place = env.Moi is null ? null : plugin.PlaceSur(env.Zone) ?? env.Moi;
+        // Posé sur le plan, ce bouton se déclare avant lui : le premier déclaré
+        // prend la souris.
+        var coinRetour = min + new Vector2(12f * E);
+        var tailleRetour = new Vector2(Texte.Mesurer(Mots.RevenirIci, Police.Demi(13)).X + 48f * E, 34f * E);
+        var retour = place is null ? Pieces.Zone("##revenir", coinRetour, tailleRetour) : default;
+
         ImGui.SetCursorScreenPos(min);
         ImGui.InvisibleButton("##plan", vue);
         var dessus = ImGui.IsItemHovered();
         var tenu = ImGui.IsItemActive();
         var relache = ImGui.IsItemDeactivated();
         var souris = ImGui.GetIO().MousePos;
-        Cadrer(env, vue);
+        Cadrer(env, place?.Ou, vue);
         if (dessus) Manier(min, vue, souris);
         if (tenu && ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4f * E))
         {
@@ -226,20 +272,21 @@ public sealed partial class Fenetre
             }
         }
 
-        var moi = Sur(env.Moi);
         var choisie = visibles.FirstOrDefault(t => t.Endroit.Id == autourChoisi);
-        if (choisie is not null)
-            Peinture.Pointilles(dl, moi, Sur(env.Zone.Placer(choisie.Endroit.X, choisie.Endroit.Z)),
+        if (choisie is not null && place is { } depuis)
+            Peinture.Pointilles(dl, Sur(depuis.Ou), Sur(env.Zone.Placer(choisie.Endroit.X, choisie.Endroit.Z)),
                 Teintes.SurOnglet, 8f * E, 1.1f * E);
         foreach (var t in visibles.OrderByDescending(t => t.Moment))
             if (!ReferenceEquals(t, choisie))
                 Repere(dl, Sur(env.Zone.Placer(t.Endroit.X, t.Endroit.Z)), t, false, ReferenceEquals(t, vise));
-        if (Images.Icone(Images.Joueur) is { } fleche)
-            Peinture.ImageTournee(dl, fleche, moi, 34f * E, new Vector2(MathF.Sin(env.Cap), MathF.Cos(env.Cap)));
+        if (place is { } moi && Images.Icone(Images.Joueur) is { } fleche)
+            Peinture.ImageTournee(dl, fleche, Sur(moi.Ou), 34f * E, new Vector2(MathF.Sin(moi.Cap), MathF.Cos(moi.Cap)));
         if (choisie is not null)
             Repere(dl, Sur(env.Zone.Placer(choisie.Endroit.X, choisie.Endroit.Z)), choisie, true, ReferenceEquals(choisie, vise));
+        if (place is null) BoutonRetour(dl, coinRetour, coinRetour + tailleRetour, retour.Dessus);
         dl.PopClipRect();
         Peinture.FiletDroit(dl, max.X - 1f, min.Y, max.Y);
+        if (retour.Clic) autourAilleurs = 0;
 
         if (vise is not null)
         {
@@ -255,13 +302,30 @@ public sealed partial class Fenetre
         planTire = false;
     }
 
+    private static void BoutonRetour(ImDrawListPtr dl, Vector2 min, Vector2 max, bool dessus)
+    {
+        var chaud = Mouvement.Survol("##revenir#survol", dessus);
+        Peinture.Plein(dl, min, max, Vector4.Lerp(Teintes.Puits, Teintes.Onglet, chaud), Teintes.RondTuile * E);
+        Peinture.Contour(dl, min, max, Teintes.Bronze, Teintes.RondTuile * E);
+        var milieu = (min.Y + max.Y) * 0.5f;
+        Images.Poser(dl, Images.Joueur, new Vector2(min.X + 8f * E, milieu - 12f * E), 24f * E);
+        var p = Police.Demi(13);
+        Texte.A(Mots.RevenirIci, new Vector2(min.X + 36f * E, milieu - Texte.Hauteur(p) * 0.5f), Teintes.Encre, p);
+    }
+
     /// <summary>Tant que le joueur n'y a pas touché, la carte se cadre sur lui
     /// et sur tout ce qu'il y a à prendre.</summary>
-    private void Cadrer(Environs env, Vector2 vue)
+    private void Cadrer(Environs env, Vector2? moi, Vector2 vue)
     {
         if (planLibre && planCote > 0f) return;
-        var bas = env.Moi;
-        var haut = env.Moi;
+        if (moi is null && env.Trouvailles.Count == 0)
+        {
+            planCote = MathF.Max(vue.X, vue.Y);
+            planCentre = new Vector2(0.5f);
+            return;
+        }
+        var bas = moi ?? Vector2.One;
+        var haut = moi ?? Vector2.Zero;
         foreach (var t in env.Trouvailles)
         {
             var p = env.Zone.Placer(t.Endroit.X, t.Endroit.Z);
@@ -357,7 +421,7 @@ public sealed partial class Fenetre
                 Texte.Titre(t.Moment switch
                 {
                     Moment.Bref => Mots.PlusPourLongtemps,
-                    Moment.Toujours => Mots.LePlusPres,
+                    Moment.Toujours => env.Moi is null ? Mots.NImporteQuand : Mots.LePlusPres,
                     _ => Mots.PlusTard,
                 }, new Vector2(x, y + 4f * E), Teintes.Encre, 18);
                 y += Texte.Hauteur(Police.Titre(18)) + 10f * E;
@@ -414,7 +478,7 @@ public sealed partial class Fenetre
         }
         if (objets.Count > 0) y += 5f * E;
         y += Texte.Replie(note, new Vector2(x, y), dedans, Teintes.Encre2, petit) + 9f * E;
-        var pose = drapeau == e.Id;
+        var pose = drapeau == (e.Territoire, e.Id);
         if (Pieces.BoutonOr($"##drapeau-{e.Id}", pose ? Mots.DrapeauPose : Mots.PoserLeDrapeau,
                 new Vector2(x, y), new Vector2(dedans, 36f * E)))
         {
@@ -427,7 +491,7 @@ public sealed partial class Fenetre
     private void PoserDrapeau(Environs env, Endroit e)
     {
         Lieux.PoserDrapeau(e.Territoire, env.Zone.Carte, e.X, e.Z);
-        drapeau = e.Id;
+        drapeau = (e.Territoire, e.Id);
     }
 
     /// <summary>La ligne d'un endroit : son image, son nom, la distance et le
@@ -440,7 +504,7 @@ public sealed partial class Fenetre
 
         var temps = TempsDe(t);
         var bref = t.Moment == Moment.Bref;
-        var loin = Metres(t.Metres);
+        var loin = t.Metres is { } m ? Metres(m) : string.Empty;
         var pLoin = Police.Gras(13);
         var pPetit = Police.Normal(12);
         var h1 = Texte.Hauteur(Police.Demi(14));
@@ -453,10 +517,13 @@ public sealed partial class Fenetre
         Texte.ADroite(loin, new Vector2(droite, aCote.Length == 0 ? milieu - Texte.Hauteur(pLoin) * 0.5f : y + 0.5f * E),
             Teintes.Encre, pLoin);
         if (aCote.Length > 0)
-            Texte.ADroite(aCote, new Vector2(droite, y + h1 - 3f * E), bref ? Teintes.Alerte : Teintes.Discret, pPetit);
+            Texte.ADroite(aCote, new Vector2(droite, loin.Length == 0 ? milieu - h2 * 0.5f : y + h1 - 3f * E), bref ? Teintes.Alerte : Teintes.Discret, pPetit);
 
         var x = ou.X + cote + 10f * E;
-        Texte.Court(TitreDe(t), new Vector2(x, y), droite - x - lLoin - 10f * E, Teintes.Encre, Police.Demi(14));
+        // Sans distance, le temps qui reste est au milieu : il prend sa part des
+        // deux lignes.
+        var lBout = loin.Length == 0 ? lTemps : lLoin;
+        Texte.Court(TitreDe(t), new Vector2(x, y), droite - x - lBout - 10f * E, Teintes.Encre, Police.Demi(14));
         var dessous = panneau && temps.Length > 0 ? temps : SousTitreDe(t);
         Texte.Court(dessous, new Vector2(x, y + h1 - 3f * E),
             droite - x - (panneau ? lLoin : lTemps) - 10f * E,

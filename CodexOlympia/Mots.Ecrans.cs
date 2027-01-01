@@ -30,7 +30,7 @@ public static partial class Mots
     public static string Relier => D("Relier ce personnage", "Link this character");
     public static string PasEncoreLu => D("Rien n'a encore été lu", "Nothing has been read yet");
     public static string EnvoyerCourt => D("Envoyer", "Send");
-    public static string RelireLeJeu => D("Relire le jeu", "Read again");
+    public static string RelireLesCollections => D("Relire les collections", "Read collections again");
     public static string LireDe(string quoi) => D($"Lecture : {quoi}", $"Reading: {quoi}");
     public static string JeVerifie => D("Je vérifie avant d'envoyer", "Checking before sending");
     public static string EnvoiParti => D("Envoi en cours", "Sending");
@@ -74,11 +74,17 @@ public static partial class Mots
         : D($"{Nb(n)} choses à trouver ici", $"{Nb(n)} things to find here");
     public static string AutourPasPret => D("Un instant, je regarde la carte.", "One moment, looking at the map.");
     public static string AutourSansZone => D("Le jeu ne donne pas de carte de cet endroit.", "The game has no map of this place.");
+    public static string ChangerDeCarte => D("Changer de carte", "Change map");
+    public static string ChoisirUneCarte => D("Choisir une carte", "Choose a map");
+    public static string ChercherUneCarte => D("Chercher une zone", "Search for a zone");
+    public static string AucuneCarte => D("Aucune zone ne porte ce nom.", "No zone by that name.");
+    public static string RevenirIci => D("Revenir où je suis", "Back to where I am");
+    public static string TuEsIci => D("Tu es ici.", "You are here.");
     public static string AutourVide => D("Plus rien à trouver ici avec ces choix.", "Nothing left to find here with these choices.");
 
     public static string NomGenre(Genre g) => g switch
     {
-        Genre.Vue => D("Vues", "Vistas"),
+        Genre.Vue => D("Points d'exploration", "Sightseeing"),
         Genre.Vent => D("Vents", "Currents"),
         Genre.Peche => D("Poissons", "Fish"),
         Genre.Recolte => D("Récolte", "Gathering"),
@@ -88,6 +94,7 @@ public static partial class Mots
     public static string FaisableMaintenant => D("Faisable maintenant", "Doable now");
     public static string PlusPourLongtemps => D("Plus pour longtemps", "Not for long");
     public static string LePlusPres => D("Le plus près", "Closest");
+    public static string NImporteQuand => D("N'importe quand", "Any time");
     public static string PlusTard => D("Plus tard", "Later");
     public static string Encore(double secondes) => D($"encore {Duree(secondes)}", $"{Duree(secondes)} left");
     public static string DansTemps(double secondes) => D($"dans {Duree(secondes)}", $"in {Duree(secondes)}");
@@ -104,7 +111,7 @@ public static partial class Mots
         return s >= 600 ? $"{(int)Math.Round(s / 60.0)} min" : $"{s / 60} min {s % 60:00}";
     }
 
-    public static string VueUne => D("Vue", "Vista");
+    public static string VueUne => D("Point d'exploration", "Sightseeing");
     public static string VentUn => D("Vent éthéré", "Aether current");
     public static string Mineur => D("Mineur", "Miner");
     public static string Botaniste => D("Botaniste", "Botanist");
@@ -172,8 +179,8 @@ public static partial class Mots
         "The three closest things, without opening the window.");
     public static string PrevenirPieces => D("Prévenir pour les pièces de tenue", "Tell me about outfit pieces");
     public static string PrevenirPiecesAide => D(
-        "Un mot dans le journal quand une pièce n'est pas encore dans ta coiffeuse.",
-        "A line in the chat log when a piece is not in your glamour dresser yet.");
+        "Une notification quand une pièce n'est pas encore dans ta coiffeuse.",
+        "A notification when a piece is not in your glamour dresser yet.");
     public static string LeSite => D("Le site", "Website");
     public static string UnBug => D("Un bug ?", "A bug?");
     public static string UnCafe => D("Un café", "A coffee");

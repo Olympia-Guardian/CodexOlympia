@@ -7,7 +7,8 @@ namespace CodexOlympia;
 
 /// <summary>
 /// Ce que le plugin montre fenêtre fermée : la ligne de la barre d'infos
-/// (PLG-R87), le petit panneau (PLG-R88) et l'avis d'un envoi (PLG-R89). Et ce
+/// (PLG-R87), le petit panneau (PLG-R88) et l'avis d'un envoi (PLG-R89) ; celui
+/// d'une pièce de tenue (PLG-R93) est dans Plugin.Pieces.cs. Et ce
 /// qu'il fait à la place du joueur : ouvrir une fenêtre du jeu, relire ce que le
 /// jeu vient de charger (PLG-R90).
 /// </summary>
@@ -142,17 +143,21 @@ public sealed partial class Plugin
             ? Mots.CocheDansCodex
             : string.Join(", ", parties.Take(3).Select(p => p.Nom))
               + (combien > 3 ? " " + Mots.EtAutres(combien - 3) : string.Empty) + "\n" + Mots.CocheDansCodex;
+        Prevenir(titre, texte, premiere.Icone, NotificationType.Success, 6);
+    }
+
+    /// <summary>Une notification à l'écran, avec une image du jeu.</summary>
+    private void Prevenir(string titre, string texte, uint icone, NotificationType genre, int secondes) =>
         avis.AddNotification(new Notification
         {
             Title = titre,
             Content = texte,
-            Type = NotificationType.Success,
+            Type = genre,
             IconTexture = Textures.TryGetFromGameIcon(
-                new Dalamud.Interface.Textures.GameIconLookup(premiere.Icone), out var image) ? image : null,
+                new Dalamud.Interface.Textures.GameIconLookup(icone), out var image) ? image : null,
             Minimized = false,
-            InitialDuration = TimeSpan.FromSeconds(6),
+            InitialDuration = TimeSpan.FromSeconds(secondes),
         });
-    }
 
     // ------------------------------------------------- les fenêtres du jeu
 

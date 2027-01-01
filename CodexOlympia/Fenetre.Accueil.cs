@@ -36,7 +36,7 @@ public sealed partial class Fenetre
 
     private void Tete(ImDrawListPtr dl, Vector2 min, Vector2 max)
     {
-        FondDeZone(dl, min, max, new Vector2(0.6f, 0.52f));
+        FondDeZone(dl, plugin.Ici, min, max, new Vector2(0.6f, 0.52f));
         Peinture.VoileLarge(dl, min, max, (0f, 0.94f), (0.42f, 0.86f), (0.78f, 0.12f), (1f, 0.12f));
 
         var x = min.X + MargeAccueil * E;
@@ -154,10 +154,10 @@ public sealed partial class Fenetre
         {
             if (Or("##envoyer", Mots.EnvoyerCourt, ref ou, libre)) plugin.Envoyer();
             Pieces.Infobulle(libre ? Mots.RienNePart : string.Empty);
-            if (Fantome("##relire", Mots.RelireLeJeu, ref ou, libre)) plugin.RegarderAJour();
+            if (Fantome("##relire", Mots.RelireLesCollections, ref ou, libre)) plugin.RegarderAJour();
             return;
         }
-        if (Fantome("##relire", Mots.RelireLeJeu, ref ou, libre)) plugin.RegarderAJour();
+        if (Fantome("##relire", Mots.RelireLesCollections, ref ou, libre)) plugin.RegarderAJour();
         // Le plugin ne voit pas ce qui se decoche sur le site : sans ce geste,
         // il croirait avoir deja tout envoye et ne renverrait jamais (PLG-R58).
         if (!libre) return;
@@ -226,7 +226,7 @@ public sealed partial class Fenetre
         }
         y += 32f * E;
         if (Pieces.BoutonFantome("##voir-autour", Mots.VoirAutour, new Vector2(x, y), new Vector2(dedans, 32f * E), 13))
-            page = Page.Autour;
+            AllerAutour();
     }
 
     private static uint SymboleDe(Genre g) => g switch

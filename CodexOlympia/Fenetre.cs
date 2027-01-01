@@ -75,6 +75,9 @@ public sealed partial class Fenetre : Window, IDisposable
 
     public void Dispose() { }
 
+    // Chaque ouverture repart de là où est le joueur (PLG-R92).
+    public override void OnOpen() => autourAilleurs = 0;
+
     // Réduite, la fenêtre descend à la hauteur de sa barre : la taille minimale
     // du thème la retiendrait sinon à 320 de haut.
     public override void PreDraw() => theme = Theme.Pousser(reduite ? new Vector2(LReduite, HTitre) : null);
@@ -304,14 +307,42 @@ public sealed partial class Fenetre : Window, IDisposable
 
     // ------------------------------------------------- ce que les pages partagent
 
-    /// <summary>L'image d'arrivée de la zone où se trouve le joueur, sous un
-    /// voile à poser par-dessus. Sans elle, celle d'une zone connue.</summary>
-    private void FondDeZone(ImDrawListPtr dl, Vector2 min, Vector2 max, Vector2 foyer,
+    /// <summary>L'image d'arrivée d'une zone, sous un voile à poser par-dessus.
+    /// Sans elle, celle d'une zone connue.</summary>
+    private void FondDeZone(ImDrawListPtr dl, Zone? zone, Vector2 min, Vector2 max, Vector2 foyer,
         float rond = 0f, ImDrawFlags coins = ImDrawFlags.RoundCornersAll)
     {
         Peinture.Plein(dl, min, max, Teintes.Puits, rond, coins);
-        var image = Images.DuJeu(plugin.Ici?.Image) ?? Images.DuJeu(plugin.Alentours.ImageParDefaut());
+        var image = Images.DuJeu(zone?.Image) ?? Images.DuJeu(plugin.Alentours.ImageParDefaut());
         if (image is not null) Peinture.ImageCouvrante(dl, image, min, max, foyer, rond, coins);
+    }
+
+    /// <summary>
+    /// Le cadre d'une dialog : au milieu de la fenêtre, son titre et sa croix.
+    /// Vrai quand elle est ouverte ; il reste alors à la remplir et à la fermer.
+    ///
+    /// Pas de fenêtre modale d'ImGui : elle voilerait tout le jeu, dans une
+    /// couleur qui n'est pas la nôtre. Le voile est posé sur la fenêtre seule, et
+    /// un clic dehors referme.
+    /// </summary>
+    private static bool CadreDeDialog(string id, string titre, Vector2 taille)
+    {
+        ImGui.SetNextWindowSize(taille, ImGuiCond.Always);
+        ImGui.SetNextWindowPos(ImGui.GetWindowPos() + ImGui.GetWindowSize() * 0.5f, ImGuiCond.Always, new Vector2(0.5f));
+        if (!ImGui.BeginPopup(id, ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove)) return false;
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
+        var dl = ImGui.GetWindowDrawList();
+        var coin = ImGui.GetWindowPos();
+        var fin = coin + ImGui.GetWindowSize();
+        dl.PushClipRect(coin, fin, false);
+        Peinture.Cadre(dl, coin, fin, Teintes.RondBloc * E, MathF.Max(1f, MathF.Floor(E)));
+        dl.PopClipRect();
+        using var police = Polices.Avec(Police.Corps);
+        Texte.Titre(titre, ImGui.GetCursorScreenPos(), Teintes.Encre, 26);
+        if (Pieces.Signe($"{id}-croix", new Vector2(fin.X - 42f * E, coin.Y + 12f * E), 30f * E,
+                Mots.GalerieFermer, (l, centre, c) => Peinture.Croix(l, centre, 14f * E, c)))
+            ImGui.CloseCurrentPopup();
+        return true;
     }
 
     /// <summary>Une page qui n'a encore rien à montrer dit pourquoi, au

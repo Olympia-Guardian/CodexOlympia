@@ -3,8 +3,6 @@ using System.Text.Json;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Command;
-using Dalamud.Game.Inventory;
-using Dalamud.Game.Inventory.InventoryEventArgTypes;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -938,31 +936,6 @@ public sealed partial class Plugin : IDalamudPlugin
         });
     }
 
-    /// <summary>Les conteneurs ou un objet « arrive » vraiment chez le joueur :
-    /// ses sacs et son arsenal. Les autres (coffre de compagnie, servants,
-    /// cabas) levent le meme evenement quand ils se CHARGENT, en faisant
-    /// defiler tout leur contenu comme autant d'arrivees : ouvrir le coffre de
-    /// la compagnie libre en debut de session conseillait de deposer des pieces
-    /// qui n'ont jamais quitte sa page.</summary>
-    private static readonly HashSet<GameInventoryType> SacsDuJoueur =
-    [
-        GameInventoryType.Inventory1,
-        GameInventoryType.Inventory2,
-        GameInventoryType.Inventory3,
-        GameInventoryType.Inventory4,
-        GameInventoryType.ArmoryMainHand,
-        GameInventoryType.ArmoryOffHand,
-        GameInventoryType.ArmoryHead,
-        GameInventoryType.ArmoryBody,
-        GameInventoryType.ArmoryHands,
-        GameInventoryType.ArmoryLegs,
-        GameInventoryType.ArmoryFeets,
-        GameInventoryType.ArmoryEar,
-        GameInventoryType.ArmoryNeck,
-        GameInventoryType.ArmoryWrist,
-        GameInventoryType.ArmoryRings,
-    ];
-
     /// <summary>Retient ce que la photo vient de voir dans les depots, pour le
     /// personnage connecte. Un depot que le jeu n'avait pas charge ne remplace
     /// jamais ce qu'on en savait : la coiffeuse se lit vide tant qu'elle n'a pas
@@ -1020,40 +993,5 @@ public sealed partial class Plugin : IDalamudPlugin
             depotsPour = id;
         }
         return depotsRetenus;
-    }
-
-    private static bool Deposee(Coffre? c, uint id) =>
-        c is not null && (c.Coiffeuse.Contains(id) || c.Armoire.Contains(id));
-
-    /// <summary>
-    /// Un mot quand une piece de tenue arrive dans les sacs.
-    ///
-    /// Elle n'est pas cochee pour autant : un objet qui traine peut se vendre ou
-    /// se jeter. Le message dit ou la mettre pour qu'elle compte, et rien de
-    /// plus. Il se tait pour ce que la derniere photo, de cette session ou d'une
-    /// precedente, a deja vu range.
-    /// </summary>
-    private void PieceArrivee(GameInventoryEvent quoi, InventoryEventArgs e)
-    {
-        if (!Reglages.AvisEnJeu) return;
-        if (!SacsDuJoueur.Contains(e.Item.ContainerType)) return;
-        var cat = Catalogue;
-        if (cat is null || !cat.Pret) return;
-        var id = e.Item.ItemId >= 1_000_000 ? e.Item.ItemId - 1_000_000 : e.Item.ItemId;
-        if (id == 0) return;
-        // Deja depose : il n'y a rien a aller ranger. La photo de cette session
-        // fait foi si elle existe, et la memoire des sessions passees repond
-        // pour ce qu'elle n'a pas pu voir.
-        if (Deposee(Coffre, id) || Deposee(DepotsRetenus(), id)) return;
-
-        foreach (var t in cat.Tenues)
-        {
-            foreach (var p in t.Pieces)
-            {
-                if (p.Objet != id) continue;
-                discussion.Print("[Codex Olympia] " + Mots.AvisPiece(p.Nom, t.Nom));
-                return;
-            }
-        }
     }
 }

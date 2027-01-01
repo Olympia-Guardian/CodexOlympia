@@ -58,11 +58,17 @@ public sealed partial class Plugin
     /// déconnexion, le jeu peut déjà ne plus le dire.</summary>
     private ulong dernierPerso;
 
-    private void SurConnexion() => prochaineLecture = chrono.Elapsed.TotalSeconds + DelaiConnexion;
+    private void SurConnexion()
+    {
+        var maintenant = chrono.Elapsed.TotalSeconds;
+        prochaineLecture = maintenant + DelaiConnexion;
+        arriveesDes = maintenant + DelaiSacs;
+    }
 
     private void SurDeconnexion(int type, int code)
     {
         prochaineLecture = 0;
+        arrivees.Clear();
         OublierLecture();
         Photo.RetenirMarques(Catalogue, dernierPerso);
         // Le rapport du front bozjien aussi : ce que ce personnage laisse se
@@ -116,6 +122,7 @@ public sealed partial class Plugin
         if (ContentId != 0 && relevesPour != ContentId && (LectureEnCours || Releves.Count > 0)) OublierLecture();
         Avancer(maintenant);
         GuetterCeQuiArrive(maintenant);
+        DireLesPieces(maintenant);
         TenirLaLigne(maintenant);
 
         if (!Reglages.SyncAuto) return;

@@ -231,7 +231,8 @@ public sealed partial class Fenetre
         string[] modes = [Mots.FiltresTout, Mots.FiltresPossedes, Mots.FiltresManquants];
         string[] valeurs = ["tout", "possedes", "manquants"];
         var lModes = offerts.Contains(Garde.Possession) ? Pieces.LargeurSegment(modes, 11f) : 0f;
-        Recherche(new Vector2(x, y), bout - x - (lModes > 0f ? lModes + 8f * E : 0f));
+        Recherche("##recherche", Mots.GalerieRechercher, ref galerieRecherche,
+            new Vector2(x, y), bout - x - (lModes > 0f ? lModes + 8f * E : 0f));
         if (lModes > 0f)
         {
             var choix = Pieces.Segment("##possession", new Vector2(bout - lModes, y), modes,
@@ -289,7 +290,7 @@ public sealed partial class Fenetre
         return y + H * E;
     }
 
-    private void Recherche(Vector2 ou, float large)
+    private static void Recherche(string id, string aide, ref string texte, Vector2 ou, float large)
     {
         using var police = Polices.Avec(Police.Normal(13));
         var h = 30f * E;
@@ -297,7 +298,7 @@ public sealed partial class Fenetre
             .Push(ImGuiStyleVar.FramePadding, new Vector2(12f * E, MathF.Max(0f, (h - ImGui.GetTextLineHeight()) * 0.5f)));
         ImGui.SetCursorScreenPos(ou);
         ImGui.SetNextItemWidth(MathF.Max(80f * E, large));
-        ImGui.InputTextWithHint("##recherche", Mots.GalerieRechercher, ref galerieRecherche, 64);
+        ImGui.InputTextWithHint(id, aide, ref texte, 64);
     }
 
     // ------------------------------------------------ les filtres (PLG-R67)
@@ -323,27 +324,12 @@ public sealed partial class Fenetre
     private void Dialog(FiltresGalerie f, HashSet<string> offerts)
     {
         var cle = galerieCle;
-        ImGui.SetNextWindowSize(new Vector2(470f * E, 0f), ImGuiCond.Always);
-        ImGui.SetNextWindowPos(ImGui.GetWindowPos() + ImGui.GetWindowSize() * 0.5f, ImGuiCond.Always, new Vector2(0.5f));
         using var marge = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, new Vector2(20f, 18f) * E);
-        // Pas de fenêtre modale d'ImGui : elle voilerait tout le jeu, dans une
-        // couleur qui n'est pas la nôtre. Le voile est posé sur la fenêtre
-        // seule, et un clic dehors referme.
-        filtresOuverts = ImGui.BeginPopup(DialogFiltres, ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove);
+        filtresOuverts = CadreDeDialog(DialogFiltres, Mots.Filtres, new Vector2(470f * E, 0f));
         if (!filtresOuverts) return;
-        if (ImGui.IsKeyPressed(ImGuiKey.Escape)) ImGui.CloseCurrentPopup();
-        var dl = ImGui.GetWindowDrawList();
         var coin = ImGui.GetWindowPos();
         var taille = ImGui.GetWindowSize();
-        dl.PushClipRect(coin, coin + taille, false);
-        Peinture.Cadre(dl, coin, coin + taille, Teintes.RondBloc * E, MathF.Max(1f, MathF.Floor(E)));
-        dl.PopClipRect();
         using var police = Polices.Avec(Police.Corps);
-
-        Texte.Titre(Mots.Filtres, ImGui.GetCursorScreenPos(), Teintes.Encre, 26);
-        if (Pieces.Signe("##filtres-croix", new Vector2(coin.X + taille.X - 42f * E, coin.Y + 12f * E), 30f * E,
-                Mots.GalerieFermer, (l, centre, c) => Peinture.Croix(l, centre, 14f * E, c)))
-            ImGui.CloseCurrentPopup();
 
         var change = false;
         Note(Mots.FiltresNote);
