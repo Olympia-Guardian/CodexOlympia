@@ -67,6 +67,9 @@ public sealed class Reglages : IPluginConfiguration
     public int TourneeExtension { get; set; } = -1;
     public string TourneeMetier { get; set; } = "fish";
 
+    /// <summary>Le temps que prennent vraiment les arrêts (PLG-R100).</summary>
+    public Rythme Rythme { get; set; } = new();
+
     /// <summary>Une liste de courses pour tout fabriquer soi-même, ou pour
     /// acheter les composants (PLG-R98).</summary>
     public bool CoursesToutFabriquer { get; set; } = true;
@@ -93,6 +96,9 @@ public sealed class Reglages : IPluginConfiguration
         Filtres ??= new FiltresGalerie();
         AutourSans ??= [];
         TourneeMetier ??= "fish";
+        Rythme ??= new Rythme();
+        Rythme.Arrets ??= new Dictionary<Genre, List<int>>();
+        Rythme.Zones ??= [];
         Garde.Normaliser(Filtres);
         if (Version >= 2) return false;
         if (CacherBoutique) Filtres.Exclure.Add("boutique");

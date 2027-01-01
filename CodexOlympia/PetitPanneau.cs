@@ -191,7 +191,8 @@ public sealed class PetitPanneau : Window
                 var fait = t.EstPrise(c);
                 Images.Poser(dl, c.Icone, a, 30f * E, fait ? 0.5f : 1f, 4f);
                 Pieces.Zone($"##prise{i}", a, new Vector2(30f * E), false);
-                Pieces.Infobulle(c.Nom);
+                Pieces.Infobulle(Mots.NomEtCondition(c));
+                if (!fait && !c.Sure) Peinture.Contour(dl, a, a + new Vector2(30f * E), Teintes.Alerte, 4f * E, 1.5f * E);
                 if (!fait) continue;
                 var coche = a + new Vector2(19f * E);
                 Peinture.Plein(dl, coche, coche + new Vector2(14f * E), Teintes.Bien, 3f * E);
@@ -208,7 +209,7 @@ public sealed class PetitPanneau : Window
         var coin = new Vector2(droite - taille.X - 6f * E, (y + fin.Y - taille.Y) * 0.5f);
         if (Pieces.BoutonOr("##ensuite", mot, coin, taille, 12)) plugin.ArretSuivant();
         if (suite is not null)
-            Ligne(dl, suite, Mots.EnsuiteN(suite.Prises.Count == 0 ? string.Empty : Mots.NPrises(suite.Prises.Count, suite.Endroit.Genre)),
+            Ligne(dl, suite, Mots.EnsuiteN(suite.Prises.Count == 0 ? string.Empty : Mots.Butin(suite)),
                 Teintes.Discret, new Vector2(ou.X, y) + new Vector2(5f * E), coin.X - 8f * E);
     }
 

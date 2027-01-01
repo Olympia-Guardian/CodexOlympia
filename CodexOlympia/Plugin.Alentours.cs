@@ -13,8 +13,13 @@ public enum Moment
     PlusTard,
 }
 
-/// <summary>Une entrée qu'il reste à prendre, prête à se montrer.</summary>
-public readonly record struct Chose(string Cle, uint Id, string Nom, uint Icone);
+/// <summary>Une entrée qu'il reste à prendre, prête à se montrer.
+/// <c>Condition</c> : ce qu'il faut pour qu'un poisson morde.</summary>
+public readonly record struct Chose(string Cle, uint Id, string Nom, uint Icone, Condition Condition = Condition.Aucune)
+{
+    /// <summary>Elle se prend à toute heure, sans rien attendre.</summary>
+    public bool Sure => Condition == Condition.Aucune;
+}
 
 /// <summary>Un endroit où il reste quelque chose, vu d'où se tient le joueur.
 /// <c>Metres</c> : rien quand le joueur est dans une autre zone.
@@ -286,7 +291,8 @@ public sealed partial class Plugin
             foreach (var x in ici)
             {
                 if (mien.Contains(x.Id) || cat.Inobtenable(cle, x.Id)) continue;
-                sortie[new Prise(cle, x.Id)] = new Chose(cle, x.Id, NomIci(cat, cle, x), x.Icone);
+                var prise = new Prise(cle, x.Id);
+                sortie[prise] = new Chose(cle, x.Id, NomIci(cat, cle, x), x.Icone, Alentours.ConditionDe(prise));
             }
         }
         return sortie;

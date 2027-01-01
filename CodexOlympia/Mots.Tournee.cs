@@ -49,8 +49,43 @@ public static partial class Mots
     public static string CoursesDe(string cle) => D($"Courses de {NomMetier(cle).ToLower()}", $"{NomMetier(cle)} shopping");
     public static string SuccesDe(string cle) => D($"Succès de {NomMetier(cle).ToLower()}", $"{NomMetier(cle)} achievements");
     public static string BilanTournee(Tournee t, int total) => D(
-        $"Jusqu'à {Nb(t.Total)} sur {Nb(total)} : {NArrets(t.Arrets.Count)} dans {NZones(t.Zones)}, environ {Temps(t.Minutes)}",
-        $"Up to {Nb(t.Total)} of {Nb(total)}: {NArrets(t.Arrets.Count)} in {NZones(t.Zones)}, about {Temps(t.Minutes)}");
+        $"{Combien(t, total)} : {NArrets(t.Arrets.Count)} dans {NZones(t.Zones)}, environ {Temps(t.Minutes)}",
+        $"{Combien(t, total)}: {NArrets(t.Arrets.Count)} in {NZones(t.Zones)}, about {Temps(t.Minutes)}");
+
+    /// <summary>Ce qui est sûr d'abord, et à part ce qui ne mord pas à toute
+    /// heure.</summary>
+    private static string Combien(Tournee t, int total) => (t.Total, t.SousCondition) switch
+    {
+        (var n, 0) => D($"Jusqu'à {Nb(n)} sur {Nb(total)}", $"Up to {Nb(n)} of {Nb(total)}"),
+        (0, var c) => D($"{SousCondition(c)}, sur {Nb(total)}", $"{SousCondition(c)}, of {Nb(total)}"),
+        var (n, c) => D($"Jusqu'à {Nb(n)} sur {Nb(total)}, et {SousCondition(c)}", $"Up to {Nb(n)} of {Nb(total)}, and {SousCondition(c)}"),
+    };
+
+    public static string SousCondition(int n) => D($"{Nb(n)} sous condition", $"{Nb(n)} conditional");
+
+    /// <summary>« 7 poissons et 2 sous condition » : ce qu'une tournée
+    /// donne.</summary>
+    private static string Butin(int surs, int sousCondition, Genre? genre) =>
+        sousCondition == 0 ? NPrises(surs, genre)
+        : surs == 0 ? SousCondition(sousCondition)
+        : D($"{NPrises(surs, genre)} et {SousCondition(sousCondition)}", $"{NPrises(surs, genre)} and {SousCondition(sousCondition)}");
+
+    /// <summary>Ce qu'un arrêt donne à coup sûr, ou à défaut ce qu'il a sous
+    /// condition.</summary>
+    public static string Butin(Arret a) => a.Prises.Count(c => c.Sure) is > 0 and var n
+        ? NPrises(n, a.Endroit.Genre)
+        : SousCondition(a.Prises.Count);
+
+    /// <summary>Ce qu'il faut pour qu'un poisson morde.</summary>
+    public static string ConditionDe(Condition c) =>
+        c.HasFlag(Condition.Gros) ? D("Gros poisson", "Big fish")
+        : c.HasFlag(Condition.Heure | Condition.Meteo) ? D("Heure et météo", "Time and weather")
+        : c.HasFlag(Condition.Heure) ? D("Selon l'heure", "Time of day")
+        : c.HasFlag(Condition.Meteo) ? D("Selon la météo", "Weather")
+        : D("Sous condition", "Conditional");
+
+    /// <summary>Le nom d'une prise, et dessous ce qu'elle demande.</summary>
+    public static string NomEtCondition(Chose c) => c.Sure ? c.Nom : $"{c.Nom}\n{ConditionDe(c.Condition)}";
     public static string BilanCourses(int n) => n == 1
         ? D("Tout ce qu'il faut pour ta recette", "Everything your recipe needs")
         : D($"Tout ce qu'il faut pour tes {Nb(n)} recettes", $"Everything your {Nb(n)} recipes need");
@@ -84,11 +119,20 @@ public static partial class Mots
         _ => n == 1 ? D("1 chose", "1 thing") : D($"{Nb(n)} choses", $"{Nb(n)} things"),
     };
 
-    public static string ResumeTournee(Tournee t, Genre? genre) => D($"{NArrets(t.Arrets.Count)}, jusqu'à {NPrises(t.Total, genre)}, environ {Temps(t.Minutes)}",
-            $"{NArrets(t.Arrets.Count)}, up to {NPrises(t.Total, genre)}, about {Temps(t.Minutes)}");
+    public static string ResumeTournee(Tournee t, Genre? genre) => D(
+        $"{NArrets(t.Arrets.Count)}, {(t.Total > 0 ? "jusqu'à " : "")}{Butin(t.Total, t.SousCondition, genre)}, environ {Temps(t.Minutes)}",
+        $"{NArrets(t.Arrets.Count)}, {(t.Total > 0 ? "up to " : "")}{Butin(t.Total, t.SousCondition, genre)}, about {Temps(t.Minutes)}");
 
-    public static string PrisesSur(int fait, int total, Genre? genre) => D(
-        $"{NPrises(fait, genre)} sur {Nb(total)}", $"{NPrises(fait, genre)} of {Nb(total)}");
+    /// <summary>Ce qui est pris. Un poisson sous condition qui a mordu s'ajoute,
+    /// et ceux qui n'ont pas mordu ne manquent pas.</summary>
+    public static string PrisesSur(Tournee t, Genre? genre)
+    {
+        var (surs, autres) = (t.Pris(true), t.Pris(false));
+        if (t.Total == 0) return D($"{Nb(autres)} sur {SousCondition(t.SousCondition)}", $"{Nb(autres)} of {SousCondition(t.SousCondition)}");
+        var mot = D($"{NPrises(surs, genre)} sur {Nb(t.Total)}", $"{NPrises(surs, genre)} of {Nb(t.Total)}");
+        return autres == 0 ? mot : D($"{mot}, et {SousCondition(autres)}", $"{mot}, and {SousCondition(autres)}");
+    }
+
     public static string Niveau(int n) => n == 0 ? string.Empty : D($"Niveau {n}", $"Level {n}");
 
     public static string ArretN(int n, int total) => D($"Tournée, arrêt {n} sur {total}", $"Route, stop {n} of {total}");
@@ -110,7 +154,9 @@ public static partial class Mots
     public static string ArretSeul(int n, int total) => D($"Arrêt {n} sur {total}", $"Stop {n} of {total}");
     public static string EnsuiteN(string quoi) => quoi.Length == 0 ? D("Ensuite", "Next") : D($"Ensuite, {quoi}", $"Next, {quoi}");
     public static string ObtenuReste(int n) => D($"Obtenu, plus que {Nb(n)} ici", $"Got it, {Nb(n)} left here");
-    public static string ObtenuFini => D("Obtenu, tout est pris ici", "Got it, nothing left here");
+    public static string ObtenuFini(int sousCondition) => sousCondition == 0
+        ? D("Obtenu, tout est pris ici", "Got it, nothing left here")
+        : D($"Obtenu, plus que {SousCondition(sousCondition)} ici", $"Got it, {SousCondition(sousCondition)} left here");
 
     // --------------------------------------------------------- les courses
 

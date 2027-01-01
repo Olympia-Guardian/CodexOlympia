@@ -9,7 +9,8 @@ namespace CodexOlympia;
 ///
 /// Rien ne part sans un clic : « Partir », « Arrêt suivant » et « Y aller »
 /// demandent le trajet, et rien d'autre. Ce qui est obtenu se lit dans le jeu,
-/// comme pour la galerie ; la tournée n'écrit rien et n'envoie rien.
+/// comme pour la galerie ; la tournée ne s'écrit pas et n'envoie rien. Seul le
+/// temps de chaque arrêt se retient (PLG-R100).
 /// </summary>
 public sealed partial class Plugin
 {
@@ -152,16 +153,16 @@ public sealed partial class Plugin
                 const int Points = 8;
                 if (Compteurs.Tous.FirstOrDefault(c => c.Id == pour.Numero) is not { } compteur) return null;
                 choisis = [.. PointsDe(compteur).Where(e => e.Territoire == pour.Zone).Take(Points).Select(e => new Candidat(e, []))];
-                return choisis.Count == 0 ? null : new Tournee(pour, 0, Itineraire.Ranger(choisis, Alentours, Territoire));
+                return choisis.Count == 0 ? null : new Tournee(pour, 0, Itineraire.Ranger(choisis, Alentours, Territoire, Reglages.Rythme));
             case Cible.Courses:
                 besoins = (aRecolter ?? []).ToDictionary(a => a.Matiere.Id, a => a.Nombre);
-                choisis = Itineraire.Choisir(PourRecolter(m, aRecolter ?? [], minutes), minutes);
+                choisis = Itineraire.Choisir(PourRecolter(m, aRecolter ?? [], minutes), minutes, Reglages.Rythme);
                 break;
             default:
-                choisis = Itineraire.Choisir(PourTrouver(m, pour, minutes), minutes);
+                choisis = Itineraire.Choisir(PourTrouver(m, pour, minutes), minutes, Reglages.Rythme);
                 break;
         }
-        return choisis.Count == 0 ? null : new Tournee(pour, minutes, Itineraire.Ranger(choisis, Alentours, Territoire));
+        return choisis.Count == 0 ? null : new Tournee(pour, minutes, Itineraire.Ranger(choisis, Alentours, Territoire, Reglages.Rythme));
     }
 
     /// <summary>La même tournée sans un de ses arrêts. Ce qu'il donnait et qu'un
@@ -174,7 +175,7 @@ public sealed partial class Plugin
             restent.FirstOrDefault(a => a.Endroit.Prises.Contains(new Prise(c.Cle, c.Id))).Reste?.Add(c);
         if (restent.Count == 0) return null;
         return new Tournee(t.Pour, t.Duree,
-            Itineraire.Ranger([.. restent.Select(a => new Candidat(a.Endroit, a.Reste))], Alentours, Territoire));
+            Itineraire.Ranger([.. restent.Select(a => new Candidat(a.Endroit, a.Reste))], Alentours, Territoire, Reglages.Rythme));
     }
 
     private List<Candidat> PourTrouver(Manques m, Visee pour, int minutes)
@@ -325,9 +326,9 @@ public sealed partial class Plugin
         if (ContentId == 0 || t.Arrets.Count == 0) return;
         t.Perso = ContentId;
         t.Rang = 0;
-        t.DebutArret = Instant;
         t.PanneauFerme = false;
         t.Obtenues.Clear();
+        Entamer(t);
         tournee = t;
         prochainRegardTournee = 0;
         Mener(t.Arrets[0]);
@@ -338,10 +339,19 @@ public sealed partial class Plugin
     public void ArretSuivant()
     {
         if (EnTournee is not { Finie: false } t) return;
+        RetenirLeTemps(t, t.EnCours!);
         t.Rang++;
-        t.DebutArret = Instant;
+        Entamer(t);
         if (t.EnCours is { } a) Mener(a);
         else ArreterLeTrajet(t);
+    }
+
+    /// <summary>Un arrêt commence maintenant, parfois dans la zone où l'on est
+    /// déjà.</summary>
+    private void Entamer(Tournee t)
+    {
+        t.DebutArret = Instant;
+        t.ArriveeZone = t.EnCours?.Endroit.Territoire == Territoire ? t.DebutArret : null;
     }
 
     /// <summary>Met fin à la tournée, et au trajet qu'elle avait
@@ -382,6 +392,7 @@ public sealed partial class Plugin
         if (maintenant < prochainRegardTournee || EnTournee is not { Finie: false } t) return;
         var premier = prochainRegardTournee <= 0;
         prochainRegardTournee = maintenant + 1;
+        if (t.ArriveeZone is null && t.EnCours!.Endroit.Territoire == Territoire) t.ArriveeZone = Instant;
         if (Catalogue is not { Pret: true } cat) return;
 
         var carnet = t.Arrets.SelectMany(a => a.Prises).Where(c => c.Cle != CleObjet).ToList();
@@ -407,10 +418,10 @@ public sealed partial class Plugin
             if (fait && t.Obtenues.Add(prise)) neuves.Add(c);
         }
         if (neuves.Count == 0 || premier || fenetre.IsOpen || t.EnCours is not { } ici) return;
-        var reste = t.Reste(ici);
+        var reste = t.Reste(ici, true);
         Prevenir(
             neuves.Count == 1 ? neuves[0].Nom : Mots.NObtenus(neuves.Count),
-            reste > 0 ? Mots.ObtenuReste(reste) : Mots.ObtenuFini, neuves[0].Icone, NotificationType.Success, 6,
+            reste > 0 ? Mots.ObtenuReste(reste) : Mots.ObtenuFini(t.Reste(ici, false)), neuves[0].Icone, NotificationType.Success, 6,
             reste > 0 || t.Ensuite is null ? Mots.VoirLaTournee : Mots.ArretSuivant,
             reste > 0 || t.Ensuite is null ? OuvrirTournee : ArretSuivant);
     }

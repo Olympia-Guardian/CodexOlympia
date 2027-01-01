@@ -19,6 +19,19 @@ public enum Genre
     Marchand,
 }
 
+/// <summary>Ce qu'il faut pour qu'un poisson morde, d'après le guide des poissons
+/// du jeu. Il dit qu'il y a une heure ou une météo, jamais laquelle, et d'un gros
+/// poisson rien de plus.</summary>
+[Flags]
+public enum Condition : byte
+{
+    Aucune = 0,
+    Heure = 1,
+    Meteo = 2,
+    Autre = 4,
+    Gros = 8,
+}
+
 /// <summary>Une entrée du catalogue, là où elle se trouve.</summary>
 public readonly record struct Prise(string Cle, uint Id);
 
@@ -124,6 +137,12 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
 
     private HashSet<uint> actuelles = [];
 
+    private Dictionary<uint, Condition> conditions = [];
+
+    /// <summary>Ce qu'il faut pour qu'un poisson morde.</summary>
+    public Condition ConditionDe(Prise p) =>
+        index is not null && p.Cle == "fish" ? conditions.GetValueOrDefault(p.Id) : Condition.Aucune;
+
     /// <summary>Les zones où il y a quelque chose à chercher, dans l'ordre où la
     /// carte du jeu les range.</summary>
     public IReadOnlyList<Destination> Destinations { get; private set; } = [];
@@ -136,6 +155,7 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
         Essayer("vents éthérés", () => Vents(tout));
         Essayer("lieux de pêche", () => Peches(tout));
         Essayer("bancs de harpon", () => Harpons(tout));
+        Essayer("guide des poissons", () => conditions = Mordre());
         Essayer("points de récolte", () => Recoltes(tout));
         Essayer("duellistes", () => Cartes(tout));
         var parZone = tout.GroupBy(e => e.Territoire).ToDictionary(g => g.Key, g => g.ToList());
@@ -287,6 +307,26 @@ public sealed class Alentours(IDataManager donnees, IPluginLog journal)
                 $"harpon{r.RowId}", Genre.Peche, t.RowId, x, z, Lieudit(r.PlaceName.ValueNullable),
                 prises, TouteHeure, Ui.Images.Peche, Autrement: true, Niveau: b.GatheringLevel));
         }
+    }
+
+    /// <summary>Les poissons qui ne mordent pas à coup sûr. Une ligne du guide
+    /// porte le numéro du poisson ; un y dit qu'il y a une condition, et deux que
+    /// le jeu la cache.</summary>
+    private Dictionary<uint, Condition> Mordre()
+    {
+        const byte Dite = 1;
+        var lignes = donnees.GetExcelSheet<FishParameter>();
+        var sortie = new Dictionary<uint, Condition>();
+        foreach (var r in donnees.GetExcelSheet<FishingNoteInfo>())
+        {
+            var c = Condition.Aucune;
+            if (r.TimeRestriction == Dite) c |= Condition.Heure;
+            if (r.WeatherRestriction == Dite) c |= Condition.Meteo;
+            if (r.SpecialConditions != 0 || r.TimeRestriction > Dite || r.WeatherRestriction > Dite) c |= Condition.Autre;
+            if (r.RowId < Photo.PremierHarpon && lignes.GetRowOrDefault(r.RowId) is { AchievementCredit: > 0 }) c |= Condition.Gros;
+            if (c != Condition.Aucune) sortie[r.RowId] = c;
+        }
+        return sortie;
     }
 
     // ---------------------------------------------------------- la récolte

@@ -47,8 +47,12 @@ public sealed class Tournee(Visee pour, int duree, IReadOnlyList<Arret> arrets)
 
     public IReadOnlyList<Arret> Arrets { get; } = arrets;
 
-    /// <summary>Combien de choses elle peut donner.</summary>
-    public int Total { get; } = arrets.Sum(a => a.Prises.Count);
+    /// <summary>Combien de choses elle peut donner à toute heure.</summary>
+    public int Total { get; } = arrets.Sum(a => a.Prises.Count(c => c.Sure));
+
+    /// <summary>Combien de poissons de plus, s'ils veulent bien
+    /// mordre.</summary>
+    public int SousCondition { get; } = arrets.Sum(a => a.Prises.Count(c => !c.Sure));
 
     public int Minutes { get; } = arrets.Sum(a => a.Minutes);
 
@@ -67,6 +71,10 @@ public sealed class Tournee(Visee pour, int duree, IReadOnlyList<Arret> arrets)
     /// plugin.</summary>
     public double DebutArret { get; internal set; }
 
+    /// <summary>Quand on est entré dans la zone de l'arrêt en cours ; rien tant
+    /// qu'on n'y est pas.</summary>
+    public double? ArriveeZone { get; internal set; }
+
     /// <summary>Ce qui est déjà obtenu.</summary>
     public HashSet<Prise> Obtenues { get; } = [];
 
@@ -81,8 +89,13 @@ public sealed class Tournee(Visee pour, int duree, IReadOnlyList<Arret> arrets)
 
     public bool EstPrise(Chose c) => Obtenues.Contains(new Prise(c.Cle, c.Id));
 
-    /// <summary>Ce qui reste à prendre à un arrêt.</summary>
-    public int Reste(Arret a) => a.Prises.Count(c => !EstPrise(c));
+    /// <summary>Ce qui reste à prendre à un arrêt : ce qui est sûr, ou ce qui est
+    /// sous condition.</summary>
+    public int Reste(Arret a, bool sur) => a.Prises.Count(c => c.Sure == sur && !EstPrise(c));
+
+    /// <summary>Ce qui est pris en tout, de ce qui est sûr ou de ce qui est sous
+    /// condition.</summary>
+    public int Pris(bool sur) => Arrets.Sum(a => a.Prises.Count(c => c.Sure == sur && EstPrise(c)));
 
     /// <summary>Le temps qu'il reste, en secondes : l'arrêt en cours descend, les
     /// suivants attendent.</summary>
@@ -100,7 +113,8 @@ public sealed class Tournee(Visee pour, int duree, IReadOnlyList<Arret> arrets)
 ///
 /// Un arrêt à la fois, le meilleur d'abord : celui qui ajoute le plus de choses
 /// par minute, changement de zone compris. Ce qu'un arrêt précédent donne déjà ne
-/// compte pas deux fois. Puis chaque zone se fait d'une traite, du plus proche au
+/// compte pas deux fois, et un poisson sous condition ne passe jamais devant ce qui
+/// se prend à toute heure. Puis chaque zone se fait d'une traite, du plus proche au
 /// plus proche.
 /// </summary>
 internal static class Itineraire
@@ -109,19 +123,26 @@ internal static class Itineraire
     public static readonly IReadOnlyList<int> Durees = [30, 60, 120, 180];
 
     /// <summary>Changer de zone : la téléportation, et le chemin depuis
-    /// l'éthérite.</summary>
-    private const int ChangerDeZone = 3;
+    /// l'éthérite. Une estimation, tant que le joueur n'a pas montré la sienne
+    /// (<see cref="Rythme"/>).</summary>
+    public const int ChangerDeZone = 3;
 
     /// <summary>Ce qui a une heure peut se faire attendre : il compte pour
     /// moitié, et passe après ce qui est toujours là.</summary>
     private const float PoidsDeLAttente = 0.5f;
 
+    /// <summary>Un poisson sous condition ne mordra peut-être pas : il départage
+    /// deux arrêts, et rien de plus. Le lieu le plus riche en a treize, et le plus
+    /// long des arrêts prend deux heures, zone comprise : même là, ils pèsent
+    /// moins qu'une seule chose sûre.</summary>
+    private const float PoidsSousCondition = 0.0005f;
+
     /// <summary>Se téléporter coûte un peu plus que marcher à distance
     /// égale, sur un plan de côté un.</summary>
     private const float Teleportation = 0.04f;
 
-    /// <summary>Combien de minutes on passe à un endroit, selon ce qu'on y
-    /// fait.</summary>
+    /// <summary>Combien de minutes on passe à un endroit, selon ce qu'on y fait :
+    /// une estimation, tant que le joueur n'a pas montré la sienne.</summary>
     public static int SurPlace(Genre g) => g switch
     {
         Genre.Peche => 10,
@@ -131,9 +152,11 @@ internal static class Itineraire
         _ => 2,
     };
 
+    private static float Poids(Chose c) => c.Sure ? 1f : PoidsSousCondition;
+
     /// <summary>Les endroits qui tiennent dans le temps donné, les plus rentables
     /// d'abord.</summary>
-    public static List<Candidat> Choisir(IReadOnlyList<Candidat> parmi, int minutes)
+    public static List<Candidat> Choisir(IReadOnlyList<Candidat> parmi, int minutes, Rythme rythme)
     {
         var reste = parmi.Where(c => c.Reste.Count > 0).ToList();
         var pris = new HashSet<Prise>();
@@ -148,15 +171,15 @@ internal static class Itineraire
             for (var i = reste.Count - 1; i >= 0; i--)
             {
                 var c = reste[i];
-                var neuves = 0;
+                var neuves = 0f;
                 foreach (var x in c.Reste)
-                    if (!pris.Contains(new Prise(x.Cle, x.Id))) neuves++;
-                if (neuves == 0)
+                    if (!pris.Contains(new Prise(x.Cle, x.Id))) neuves += Poids(x);
+                if (neuves == 0f)
                 {
                     reste.RemoveAt(i);
                     continue;
                 }
-                var t = SurPlace(c.Endroit.Genre) + (zones.Contains(c.Endroit.Territoire) ? 0 : ChangerDeZone);
+                var t = rythme.SurPlace(c.Endroit.Genre) + (zones.Contains(c.Endroit.Territoire) ? 0 : rythme.ChangerDeZone());
                 if (temps + t > minutes) continue;
                 var par = neuves * (c.Attente ? PoidsDeLAttente : 1f) / t;
                 // À égalité, le premier de la liste : elle suit l'ordre de la
@@ -178,14 +201,14 @@ internal static class Itineraire
     /// rapportent le plus, et dans chacune du plus proche au plus proche, en
     /// repartant d'une éthérite quand elle est plus près.
     /// </summary>
-    public static List<Arret> Ranger(IReadOnlyList<Candidat> choisis, Alentours alentours, uint ici)
+    public static List<Arret> Ranger(IReadOnlyList<Candidat> choisis, Alentours alentours, uint ici, Rythme rythme)
     {
         var sortie = new List<Arret>();
         var pris = new HashSet<Prise>();
         var parZone = choisis.GroupBy(c => c.Endroit.Territoire)
             .OrderByDescending(g => g.Key == ici)
-            .ThenByDescending(g => g.SelectMany(c => c.Reste).Select(x => new Prise(x.Cle, x.Id)).Distinct().Count()
-                                   / (float)(ChangerDeZone + g.Sum(c => SurPlace(c.Endroit.Genre))));
+            .ThenByDescending(g => g.SelectMany(c => c.Reste).DistinctBy(x => new Prise(x.Cle, x.Id)).Sum(Poids)
+                                   / (rythme.ChangerDeZone() + g.Sum(c => rythme.SurPlace(c.Endroit.Genre))));
         foreach (var groupe in parZone)
         {
             if (alentours.ZoneDe(groupe.Key, 0) is not { } zone) continue;
@@ -209,11 +232,11 @@ internal static class Itineraire
                 var (candidat, ou) = reste[rang];
                 reste.RemoveAt(rang);
                 // Le même poisson nage parfois à deux arrêts : il se compte au
-                // premier.
-                var neuves = candidat.Reste.Where(x => pris.Add(new Prise(x.Cle, x.Id))).ToList();
+                // premier. Ce qui est sûr se montre avant ce qui ne l'est pas.
+                var neuves = candidat.Reste.Where(x => pris.Add(new Prise(x.Cle, x.Id))).OrderBy(x => !x.Sure).ToList();
                 if (neuves.Count == 0 && candidat.Reste.Count > 0) continue;
                 sortie.Add(new Arret(candidat.Endroit, zone.Carte, zone.Nom, neuves, ou, de, dEtherite,
-                    SurPlace(candidat.Endroit.Genre) + (avant is null ? ChangerDeZone : 0)));
+                    rythme.SurPlace(candidat.Endroit.Genre) + (avant is null ? rythme.ChangerDeZone() : 0)));
                 avant = ou;
             }
         }

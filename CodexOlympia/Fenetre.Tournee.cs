@@ -494,8 +494,9 @@ public sealed partial class Fenetre
                     var c = a.Prises[n];
                     var coin = new Vector2(x + 10f * E + n % parLigne * 39f * E, bas + n / parLigne * 39f * E);
                     var clic = Pieces.Zone($"##prise{i}-{n}", coin, new Vector2(34f * E)).Clic;
-                    Pieces.Infobulle(c.Nom);
+                    Pieces.Infobulle(Mots.NomEtCondition(c));
                     Images.Poser(dl, c.Icone, coin, 34f * E, 1f, 4f);
+                    if (!c.Sure) Peinture.Contour(dl, coin, coin + new Vector2(34f * E), Teintes.Alerte, 4f * E, 1.5f * E);
                     if (clic && plugin.Tables.ContainsKey(c.Cle)) Montrer(c.Cle, c.Id);
                 }
                 bas = fin.Y - 44f * E;
@@ -515,20 +516,23 @@ public sealed partial class Fenetre
     }
 
     /// <summary>Un arrêt sur une ligne : son numéro, son nom, l'heure qu'il a
-    /// quand il en a une, et ce qu'il donne. La zone se dit quand la liste ne la
-    /// dit pas.</summary>
+    /// quand il en a une, et ce qu'il donne. Ce qui est sous condition se dit
+    /// dessous ; seul, il se dit au bout. La zone se dit quand la liste ne la dit
+    /// pas.</summary>
     private void LigneDArret(ImDrawListPtr dl, Arret a, int numero, bool choisi, Vector2 ou, float droite, float haut, bool avecZone = false)
     {
         var milieu = ou.Y + haut * E * 0.5f;
         Numero(dl, new Vector2(ou.X + 23f * E, milieu), 15f * E, numero, choisi, false, 18);
         var p = Police.Normal(13);
-        var nombre = a.Prises.Count == 0 ? string.Empty : Mots.NPrises(a.Prises.Count, a.Endroit.Genre);
+        var surs = a.Prises.Count(c => c.Sure);
+        var autres = a.Prises.Count - surs;
+        var nombre = a.Prises.Count == 0 ? string.Empty : Mots.Butin(a);
         var bout = droite - 10f * E;
         if (nombre.Length > 0) bout -= Texte.ADroite(nombre, new Vector2(bout, milieu - Texte.Hauteur(p) * 0.5f), Teintes.Encre2, p) + 10f * E;
         var x = ou.X + 48f * E;
         var (moment, bascule) = plugin.MomentDe(a.Endroit);
         var temps = TempsDe(moment, bascule);
-        var dessous = avecZone ? a.Zone : temps;
+        var dessous = avecZone ? a.Zone : temps.Length == 0 && surs > 0 && autres > 0 ? Mots.SousCondition(autres) : temps;
         var pNom = Police.Demi(14);
         var h1 = Texte.Hauteur(pNom);
         if (dessous.Length == 0)
@@ -690,7 +694,7 @@ public sealed partial class Fenetre
     {
         var p = Police.Demi(14);
         var milieu = ou.Y + haut * 0.5f;
-        var mot = t.Total > 0 ? Mots.PrisesSur(t.Obtenues.Count, t.Total, GenreDe(t))
+        var mot = t.Total + t.SousCondition > 0 ? Mots.PrisesSur(t, GenreDe(t))
             : Mots.ArretSeul(Math.Min(t.Rang + 1, t.Arrets.Count), t.Arrets.Count);
         var bout = droite - Texte.ADroite(mot, new Vector2(droite, milieu - Texte.Hauteur(p) * 0.5f), Teintes.Encre, p) - 24f * E;
         var ecart = 4f * E;
@@ -733,7 +737,9 @@ public sealed partial class Fenetre
             var centre = y + H * E * 0.5f;
             var clic = Pieces.Zone($"##a-prendre{i}", new Vector2(x, y), new Vector2(droite - x, H * E)).Clic;
             Images.Poser(dl, c.Icone, new Vector2(x, centre - 12.5f * E), 25f * E, fait ? 0.5f : 1f, 3f);
-            Texte.Court(c.Nom, new Vector2(x + 34f * E, centre - Texte.Hauteur(pNom) * 0.5f), droite - x - 64f * E,
+            var lCondition = c.Sure || fait ? 0f
+                : Texte.ADroite(Mots.ConditionDe(c.Condition), new Vector2(droite - 28f * E, centre - Texte.Hauteur(petit) * 0.5f), Teintes.Alerte, petit) + 10f * E;
+            Texte.Court(c.Nom, new Vector2(x + 34f * E, centre - Texte.Hauteur(pNom) * 0.5f), droite - x - 64f * E - lCondition,
                 fait ? Teintes.Discret : Teintes.Encre, pNom);
             var case_ = new Vector2(droite - 18f * E, centre - 9f * E);
             if (fait)
@@ -761,12 +767,12 @@ public sealed partial class Fenetre
     {
         var hTitre = Texte.Hauteur(Police.Titre(22));
         var p = Police.Normal(14);
-        var fin = new Vector2(ou.X + large, ou.Y + 12f * E + hTitre + 6f * E + (t.Total > 0 ? Texte.Hauteur(p) + 12f * E : 6f * E) + 38f * E + 12f * E);
+        var fin = new Vector2(ou.X + large, ou.Y + 12f * E + hTitre + 6f * E + (t.Total + t.SousCondition > 0 ? Texte.Hauteur(p) + 12f * E : 6f * E) + 38f * E + 12f * E);
         Peinture.Carte(dl, ou, fin, Teintes.RondTuile * E, Teintes.Bandeau, Teintes.Bronze);
         var x = ou.X + 14f * E;
         var l = large - 28f * E;
         Texte.TitreCourt(Mots.TourneeFinie, new Vector2(x, ou.Y + 12f * E), l, Teintes.Encre, 22);
-        if (t.Total > 0) Texte.Court(Mots.PrisesSur(t.Obtenues.Count, t.Total, GenreDe(t)), new Vector2(x, ou.Y + 18f * E + hTitre), l, Teintes.Encre, p);
+        if (t.Total + t.SousCondition > 0) Texte.Court(Mots.PrisesSur(t, GenreDe(t)), new Vector2(x, ou.Y + 18f * E + hTitre), l, Teintes.Encre, p);
         if (Pieces.BoutonOr("##refaire", Mots.EnRefaireUne, new Vector2(x, fin.Y - 50f * E), new Vector2(l, 38f * E), 15))
         {
             plugin.FinirTournee();
